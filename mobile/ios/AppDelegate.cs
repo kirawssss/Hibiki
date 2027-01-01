@@ -13,7 +13,7 @@ public sealed class AppDelegate : AvaloniaAppDelegate<UI.Appli>
     static void Main(string[] args) => UIApplication.Main(args, null, typeof(AppDelegate));
 
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) =>
-        builder.WithInterFont().AfterApplicationSetup(_ =>
+        builder.WithInterFont().AfterSetup(_ =>
         {
             var dir = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "..", "Library", "Application Support", "Hibiki"));
             Directory.CreateDirectory(dir);
