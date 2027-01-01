@@ -20,6 +20,8 @@ public sealed class Analysis
 public sealed class TrackData
 {
     public const int Rate = 48000;
+    /// <summary>Le décodeur inclus suffit : chercher celui du système dépend trop de l'appareil.</summary>
+    static TrackData() => OpusCodecFactory.AttemptToUseNativeLibrary = false;
     readonly struct Packet { public readonly int Off, Len; public readonly long Start; public Packet(int o, int l, long s) { Off = o; Len = l; Start = s; } }
 
     public string Id { get; }

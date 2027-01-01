@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Input.Platform;
 using Avalonia.Platform;
 using Hibiki.Core;
 
@@ -22,6 +23,9 @@ public sealed class Reglages : StackPanel
         Head("Données et stockage"); Switch("Télécharger en Wi-Fi seulement", "L'écoute, elle, marche aussi en données mobiles.", S.WifiOnly, v => { S.WifiOnly = v; Hub.Store.Save(); Hub.Offline.Resume(); }); Switch("Mode hors ligne", "N'utilise que les titres téléchargés.", S.OfflineMode, v => Hub.Offline.SetMode(v)); Slide("Espace pour l'écoute rapide", .25, 5, S.CacheGb, v => $"{v:0.0} Go", v => { S.CacheGb = Math.Round(v * 4) / 4; Hub.Store.Save(); });
         Button($"Vider l'écoute rapide ({Hub.Cache.Size() / 1e6:0} Mo)", () => { Hub.Cache.Trim(0); Shell.It.Say("Espace libéré. Tes téléchargements sont gardés."); });
         Head("Apparence"); Switch("Couleurs de la pochette", "Le fond suit le titre en cours.", S.CoverColors, v => { S.CoverColors = v; Hub.Store.Save(); Shell.It.Recolor(); }); Switch("Animations", "", S.Motion, v => { S.Motion = v; Hub.Store.Save(); });
+        Head("Un souci ?"); var result = Ui.Text("", 13, Ui.Ink2, wrap: true).M(20, 4); Press test = null!; bool busy = false; string report = "";
+        test = Ui.Pill("Tester la lecture", async () => { if (busy) return; busy = true; report = ""; await Diagnostic.Run(s => Avalonia.Threading.Dispatcher.UIThread.Post(() => { report += s + "\n"; result.Text = report; })); busy = false; }); Children.Add(test.M(18, 8)); Children.Add(result);
+        Button("Copier le diagnostic", async () => { try { await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(Diagnostic.Text(report)); Shell.It.Say("Diagnostic copié"); } catch (Exception e) { Log.Write("Copie", e); Shell.It.Say("La copie n'a pas marché. Fais une capture d'écran."); } });
         Children.Add(Ui.Text($"Hibiki {Updater.Current}", 13, Ui.Ink3).M(20, 26, 20, 4));
     }
     void Head(string t) => Children.Add(Blocs.Make(new Head(t)));

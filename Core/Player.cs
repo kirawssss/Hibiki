@@ -207,7 +207,7 @@ public sealed class Player
             if (e is HttpRequestException or OperationCanceledException || ++_fails > 3)
             {
                 WantPlay = false; _resumeAt = at; _fails = 0;
-                Notice?.Invoke("Impossible de lire ce titre. Vérifie ta connexion internet.");
+                Notice?.Invoke("Impossible de lire ce titre : " + Why(e));
                 StateChanged?.Invoke();
                 return;
             }
@@ -215,6 +215,19 @@ public sealed class Player
             await Advance(Leave.Other);
             if (v == _ver) { WantPlay = false; StateChanged?.Invoke(); } // rien d'autre à lire
         }
+    }
+
+    /// <summary>La vraie raison, en clair : « vérifie ta connexion » ne se dit que si c'est le cas.</summary>
+    public static string Why(Exception e)
+    {
+        for (var x = e; x != null; x = x.InnerException)
+        {
+            if (x is HttpRequestException { StatusCode: { } code }) return $"YouTube a refusé (erreur {(int)code}).";
+            if (x is System.Net.Sockets.SocketException) return "pas de connexion jusqu'à YouTube.";
+            if (x is OperationCanceledException) return "YouTube met trop de temps à répondre.";
+            if (x.Message == "Mode hors ligne") return "Hibiki est hors ligne.";
+        }
+        return $"problème dans Hibiki ({e.GetType().Name}).";
     }
 
     void Started(Track t) { Open(t); Store.Played(t); SaveQueue(); }

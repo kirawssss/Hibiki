@@ -40,7 +40,7 @@ sealed class Appareil : Device
         public override void OnLost(Network network) => NetworkChanged();
     }
 
-    public override bool Online => reseau.GetNetworkCapabilities(reseau.ActiveNetwork)?.HasCapability(NetCapability.Validated) == true;
+    public override bool Online => reseau.GetNetworkCapabilities(reseau.ActiveNetwork)?.HasCapability(NetCapability.Internet) == true;
     public override bool Metered => reseau.IsActiveNetworkMetered;
     public override void Tick() => MainActivity.Ecran?.Window?.DecorView.PerformHapticFeedback(FeedbackConstants.ClockTick);
 

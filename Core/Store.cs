@@ -135,6 +135,8 @@ public sealed class Store
 public static class Log
 {
     static readonly object L = new();
+    static string Chain(Exception? e) { var s = ""; for (int i = 0; e != null && i < 4; i++, e = e.InnerException) s += (i == 0 ? " : " : " <- ") + e.GetType().Name + " " + e.Message; return s; }
+    public static string Tail(int lines) { try { var l = File.ReadAllLines(Path.Combine(Store.Dir, "journal.txt")); return string.Join("\n", l[Math.Max(0, l.Length - lines)..]); } catch (IOException) { return ""; } }
     public static void Write(string what, Exception? e = null)
     {
         if (!OperatingSystem.IsWindows()) Console.Error.WriteLine($"Hibiki: {what} {e}"); // journal du téléphone
@@ -145,7 +147,7 @@ public static class Log
                 var f = Path.Combine(Store.Dir, "journal.txt");
                 Directory.CreateDirectory(Store.Dir);
                 if (File.Exists(f) && new FileInfo(f).Length > 500_000) File.Delete(f);
-                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}{(e == null ? "" : " : " + e.GetType().Name + " " + e.Message)}\n");
+                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}{Chain(e)}\n");
             }
         }
         catch { }

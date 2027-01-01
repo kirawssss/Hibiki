@@ -21,7 +21,11 @@ public sealed class StreamCache
     sealed record Source(string Url, long Size, DateTime Until);
 
     static readonly HttpClient Media = new(new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromMinutes(3), ConnectTimeout = TimeSpan.FromSeconds(8) }) { Timeout = Timeout.InfiniteTimeSpan };
-    YoutubeClient _yt = new();
+    // Sur téléphone, deux façons de se connecter à YouTube : celle de .NET, puis celle du système si la première échoue.
+    static readonly HttpClient System = OperatingSystem.IsWindows() ? Media : new() { Timeout = Timeout.InfiniteTimeSpan };
+    YoutubeClient _yt = NewClient(0);
+    internal static YoutubeClient NewClient(int again) => OperatingSystem.IsWindows() || again % 2 == 1 ? new() : new(new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), AutomaticDecompression = DecompressionMethods.All }));
+    internal static HttpClient Route(int tries) => tries % 2 == 0 ? Media : System;
     readonly ConcurrentDictionary<string, Lazy<Task<Source>>> _sources = new();
     readonly Dictionary<string, (Lazy<Task<TrackData>> data, CancellationTokenSource stop)> _open = new();
     readonly List<string> _recent = new();
@@ -66,7 +70,7 @@ public sealed class StreamCache
     {
         if (YtMusic.Blocked()) throw new HttpRequestException("Mode hors ligne");
         try { return await Lookup(t.Id).ConfigureAwait(false); }
-        catch (Exception e) when (e is not HttpRequestException && t.Title.Length > 0)
+        catch (Exception e) when (e is not HttpRequestException { StatusCode: null } && t.Title.Length > 0)
         {
             // Vidéo bloquée ou protégée : le même morceau existe souvent sous une autre adresse.
             var other = await Importer.Match(t.Title, t.Artist, t.Seconds, t.Id).ConfigureAwait(false);
@@ -80,7 +84,7 @@ public sealed class StreamCache
     {
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 12 : 30));
             var m = await _yt.Videos.Streams.GetManifestAsync(id, cts.Token).ConfigureAwait(false);
             // Certaines vidéos ont des pistes doublées : la piste d'origine passe d'abord.
             var s = m.GetAudioOnlyStreams().Where(x => x.AudioCodec == "opus")
@@ -94,9 +98,9 @@ public sealed class StreamCache
             {
                 // Sur téléphone, pas de yt-dlp en secours : un refus passager mérite deux autres essais, avec une session neuve.
                 Log.Write($"Flux {id}, essai {again + 1}", e);
-                if (again >= 2 || e is YoutubeExplode.Exceptions.VideoUnavailableException) throw;
+                if (again >= 2 || e is InvalidOperationException or YoutubeExplode.Exceptions.VideoUnavailableException) throw; // pas de piste lisible : on passe tout de suite à une autre version
                 await Task.Delay(again == 0 ? 700 : 2000).ConfigureAwait(false);
-                _yt = new();
+                _yt = NewClient(again + 1);
                 return await Lookup(id, again + 1).ConfigureAwait(false);
             }
             Log.Write($"Flux {id}, essai avec yt-dlp", e);
@@ -209,8 +213,8 @@ public sealed class StreamCache
                 using var req = new HttpRequestMessage(HttpMethod.Get, src.Url);
                 req.Headers.Range = new RangeHeaderValue(at, Math.Min(d.Buffer.Length, at + 9_000_000) - 1);
                 using var stall = CancellationTokenSource.CreateLinkedTokenSource(stop); stall.CancelAfter(TimeSpan.FromSeconds(10));
-                using var res = await Media.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
-                if (res.StatusCode != HttpStatusCode.PartialContent && !(at == 0 && res.StatusCode == HttpStatusCode.OK)) throw new HttpRequestException("Réponse " + (int)res.StatusCode);
+                using var res = await Route(tries).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, stall.Token).ConfigureAwait(false);
+                if (res.StatusCode != HttpStatusCode.PartialContent && !(at == 0 && res.StatusCode == HttpStatusCode.OK)) throw new HttpRequestException("Réponse " + (int)res.StatusCode, null, res.StatusCode);
                 await using var s = await res.Content.ReadAsStreamAsync(stall.Token).ConfigureAwait(false);
                 int n;
                 while (at < d.Buffer.Length && (n = await s.ReadAsync(d.Buffer.AsMemory(at, Math.Min(65536, d.Buffer.Length - at)), stall.Token).ConfigureAwait(false)) > 0)
