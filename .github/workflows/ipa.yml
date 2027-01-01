@@ -1,4 +1,4 @@
-﻿name: Hibiki pour iOS
+name: Hibiki pour iOS
 on: workflow_dispatch
 permissions:
   contents: read
@@ -32,34 +32,6 @@ jobs:
           dotnet --version
           dotnet workload install ios --version 10.0.203.1 2>&1 | tee journaux/installation.log
           python3 icones.py
-      - name: Compiler et emballer sans signature
-        run: |
-          dotnet build Hibiki.iOS.csproj -c Release -r ios-arm64 \
-            -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false \
-            2>&1 | tee journaux/iphone.log
-          mkdir Payload
-          ditto bin/Release/net10.0-ios/ios-arm64/*.app Payload/Hibiki.app
-          if codesign -dv Payload/Hibiki.app 2>/dev/null; then
-            echo "Signature inattendue"
-            exit 1
-          fi
-          python3 - <<'PY'
-          import plistlib
-          with open("Payload/Hibiki.app/Info.plist", "rb") as f:
-              info = plistlib.load(f)
-          assert info["CFBundleIdentifier"] == "app.hibiki.lecteur"
-          for cle in ("CFBundleIcons", "CFBundleIcons~ipad"):
-              icones = info.get(cle, info["CFBundleIcons"])
-              assert set(icones["CFBundleAlternateIcons"]) == set("nuit noir blanc rouge rose orange or vert bleu".split()), icones
-          PY
-          ditto -c -k --keepParent --norsrc Payload Hibiki.ipa
-          unzip -tq Hibiki.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hibiki-ipa-non-signee
-          path: mobile/ios/Hibiki.ipa
-          compression-level: 0
-          if-no-files-found: error
       - name: Compiler pour le simulateur
         run: |
           dotnet build Hibiki.iOS.csproj -c Release -r iossimulator-arm64 2>&1 | tee journaux/simulateur.log
@@ -92,6 +64,34 @@ jobs:
             xcrun simctl io "$sim" screenshot "captures/iphone-$delai.png"
             kill -0 "$pid" || { echo "Hibiki s'est arrêté"; exit 1; }
           done
+      - name: Compiler et emballer sans signature
+        run: |
+          dotnet build Hibiki.iOS.csproj -c Release -r ios-arm64 \
+            -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false \
+            2>&1 | tee journaux/iphone.log
+          mkdir Payload
+          ditto bin/Release/net10.0-ios/ios-arm64/*.app Payload/Hibiki.app
+          if codesign -dv Payload/Hibiki.app 2>/dev/null; then
+            echo "Signature inattendue"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import plistlib
+          with open("Payload/Hibiki.app/Info.plist", "rb") as f:
+              info = plistlib.load(f)
+          assert info["CFBundleIdentifier"] == "app.hibiki.lecteur"
+          for cle in ("CFBundleIcons", "CFBundleIcons~ipad"):
+              icones = info.get(cle, info["CFBundleIcons"])
+              assert set(icones["CFBundleAlternateIcons"]) == set("nuit noir blanc rouge rose orange or vert bleu".split()), icones
+          PY
+          ditto -c -k --keepParent --norsrc Payload Hibiki.ipa
+          unzip -tq Hibiki.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hibiki-ipa-non-signee
+          path: mobile/ios/Hibiki.ipa
+          compression-level: 0
+          if-no-files-found: error
       - name: Récupérer les diagnostics
         if: always() && env.SIM != ''
         run: |
