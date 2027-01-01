@@ -9,12 +9,12 @@ static class DjTest
         Made(); var names = new Dictionary<string, string>(); var lib = Path.Combine(dir, "..", "bibliotheque.json");
         if (File.Exists(lib)) foreach (var t in JsonSerializer.Deserialize<Store.Model>(File.ReadAllText(lib))!.History) names[t.Id] = t.Title + " · " + t.Artist;
         var files = Directory.GetFiles(dir, "*.webm").Where(f => new FileInfo(f).Length < 9_000_000).OrderBy(f => f).Skip(int.Parse(Environment.GetEnvironmentVariable("DJS") ?? "0")).Take(sortie == null ? 80 : 160).ToList(); var w = Stopwatch.StartNew(); var info = new System.Collections.Concurrent.ConcurrentDictionary<string, DjInfo>();
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 6 }, f => { var kept = Environment.GetEnvironmentVariable("DJC"); var cf = kept == null ? null : Path.Combine(kept, Path.GetFileName(f) + ".dj"); if (cf != null && File.Exists(cf)) { info[f] = JsonSerializer.Deserialize<DjInfo>(File.ReadAllText(cf))!; return; } var d = Load(f); if (d.Seconds is > 60 and < 600) { info[f] = Dj.Analyse(d, d.Analysis!); if (cf != null) File.WriteAllText(cf, JsonSerializer.Serialize(info[f])); } });
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 6 }, f => { var kept = Environment.GetEnvironmentVariable("DJC"); var cf = kept == null ? null : Path.Combine(kept, Path.GetFileName(f) + ".dj" + DjInfo.Current); if (cf != null && File.Exists(cf)) { info[f] = JsonSerializer.Deserialize<DjInfo>(File.ReadAllText(cf))!; return; } var d = Load(f); if (d.Seconds is > 60 and < 600) { info[f] = Dj.Analyse(d, d.Analysis!); if (cf != null) File.WriteAllText(cf, JsonSerializer.Serialize(info[f])); } });
         Console.WriteLine($"{info.Count} morceaux analysés en {w.Elapsed.TotalSeconds:0.0} s ({w.Elapsed.TotalSeconds * 6 / info.Count:0.00} s de calcul chacun)"); string N(string f) => names.GetValueOrDefault(Path.GetFileNameWithoutExtension(f), Path.GetFileNameWithoutExtension(f));
         int agree = 0, both = 0, octave = 0; foreach (var i in info.Values) { if (i.Head.Trust < .3 || i.Tail.Trust < .3) continue; both++; double r = Math.Abs(i.Head.Bpm / i.Tail.Bpm); if (Math.Abs(r - 1) < .01) agree++; else if (Math.Abs(r - 2) < .03 || Math.Abs(r - .5) < .01) octave++; }
         Console.WriteLine($"rythme net au début et à la fin : {both}/{info.Count} ; même tempo aux deux bouts : {agree}, du simple au double : {octave}");
         foreach (var (f, i) in info.OrderBy(x => x.Key).Take(24)) Console.WriteLine($"  {i.Head.Bpm,6:0.00} ({i.Head.Trust:0.00})  {i.Tail.Bpm,6:0.00} ({i.Tail.Trust:0.00})  {N(f)}");
-        w.Restart(); var all = (from a in info from b in info where a.Key != b.Key select (a, b)).AsParallel().WithDegreeOfParallelism(6).Select(p => (a: p.a.Key, b: p.b.Key, m: Dj.Match(p.a.Value, p.b.Value))).ToList();
+        w.Restart(); var all = (from a in info from b in info where a.Key != b.Key select (a, b)).AsParallel().WithDegreeOfParallelism(6).Select(p => (a: p.a.Key, b: p.b.Key, m: Dj.Places(p.a.Value, p.b.Value)[0])).ToList();
         Console.WriteLine($"{all.Count} paires en {w.Elapsed.TotalSeconds:0.0} s ; calées : {all.Count(x => x.m.Synced)}"); var s = all.Select(x => x.m.Score).OrderBy(x => x).ToList(); Console.WriteLine("notes aux déciles : " + string.Join(" ", Enumerable.Range(0, 11).Select(k => s[Math.Min(s.Count - 1, k * s.Count / 10)])));
         // Ce qu'aurait le DJ avec dix titres au choix.
         var rng = new Random(1); var pick = info.Keys.Select(a => all.Where(x => x.a == a).OrderBy(_ => rng.Next()).Take(10).MaxBy(x => x.m.Score)).ToList(); Console.WriteLine($"meilleur sur dix : médiane {pick.Select(x => x.m.Score).OrderBy(x => x).ElementAt(pick.Count / 2)}, calés {pick.Count(x => x.m.Synced)}/{pick.Count}");
@@ -36,19 +36,28 @@ static class DjTest
             var k = res.Where(x => x.kind == 1).ToList(); Console.WriteLine($"files de {size} : {k.Count} calés + {res.Count(x => x.kind == 2)} sans batterie / {res.Count}, essais {res.Average(x => x.tries):0.0}, note médiane {k.Select(x => x.m.Score).Order().ElementAtOrDefault(k.Count / 2)}, {k.Count(x => x.j.ok)}/{k.Count} confirmés par le contrôle ; décalages volontaires repérés : " + string.Join(" ", Enumerable.Range(0, 4).Select(q => $"{k.Count(x => !x.bad![q])}/{k.Count}")));
             foreach (var x in res.Where(x => x.kind == 0 || (x.kind == 1 && !x.j.ok))) Console.WriteLine($"   {(x.kind == 0 ? "RIEN" : $"DOUTE {x.j.a:0}/{x.j.b:0} ms, {x.m.Beats} temps, {x.m.Score} %")} {x.name}");
         }
-        if (sortie == null) return 0; Directory.CreateDirectory(sortie);
+        if (sortie == null) return 0; Directory.CreateDirectory(sortie); var clips = new Dictionary<Moves, (string a, string b, Blend m)>();
         // Des cas ordinaires, pas seulement les meilleurs.
         var good = pick.Where(x => (x.m.Synced || x.m.Calm) && Title(x.a) != Title(x.b)).OrderByDescending(x => x.m.Score).ToList();
-        // Extraits : des files de dix au hasard, exactement le choix que ferait le lecteur.
-        var r3 = new Random(21); var shown = info.Keys.OrderBy(_ => r3.Next()).Take(6).ToList(); Parallel.For(0, 6, new ParallelOptions { MaxDegreeOfParallelism = 6 }, k =>
+        // Une soirée simulée : on enchaîne titre après titre, comme le lecteur, et on regarde la variété et les durées.
+        foreach (int where in new[] { 0, 1, 2 })
         {
-            var a = shown[k]; var r4 = new Random(k); foreach (var c in info.Keys.Where(b => b != a && Title(b) != Title(a)).OrderBy(_ => r4.Next()).Take(10).Select(b => (b, p: Dj.Places(info[a], info[b]))).OrderByDescending(c => c.p[0].Score).Take(6))
+            var g = new Random(5); string cur = info.Keys.OrderBy(k => k).ElementAt(3); long entered = info[cur].Start; Moves l1 = 0, l2 = 0; var used = new Dictionary<Moves, int>(); var played = new List<double>(); var entries = new List<double>(); var seen = new HashSet<string> { cur }; int none = 0; var clock = Stopwatch.StartNew(); int pairs = 0;
+            for (int n = 0; n < 30; n++)
             {
-                TrackData da = Load(a), db = Load(c.b); if (Dj.Join(da, db, c.p, 1, 1) is not { } x) continue; var m = x.m; var wav = Demo(da, db, m, out var rep); File.WriteAllBytes(Path.Combine(sortie, $"{k + 1}.wav"), wav);
-                lock (good) Console.WriteLine($"{k + 1}. {m.Score} % {(m.Calm ? "sans batterie" : "calé")}  {N(a)}  →  {N(c.b)}  ({m.Beats} temps, {m.Seconds:0.0} s, vitesse {m.Speed:0.000}, coupe {(info[a].End - m.From) / 48000.0 - m.Seconds:0.0} s, saute {(m.To - info[c.b].Start) / 48000.0:0.0} s)\n     {rep}"); return;
+                var plan = new Plan(where, Moves.All, entered, l1, l2); var next = info.Keys.OrderBy(k => k).Where(k => !seen.Contains(k) && Title(k) != Title(cur)).OrderBy(_ => g.Next()).Take(10).ToList();
+                var c = next.AsParallel().AsOrdered().WithDegreeOfParallelism(6).Select(k => (k, p: Dj.Places(info[cur], info[k], plan))).OrderByDescending(x => x.p[0].Rank).ToList(); pairs += 10; (string k, Blend m, Bridge b)? got = null; var da = Load(cur);
+                foreach (var x in c.Take(6)) if (Dj.Join(da, Load(x.k), x.p, 1, 1) is { } z) { got = (x.k, z.m, z.g); break; }
+                if (got is not { } w2) { none++; cur = next[0]; entered = 0; seen.Add(cur); continue; }
+                used[w2.b.Style] = used.GetValueOrDefault(w2.b.Style) + 1; played.Add((w2.b.OutAt - entered) / 48000.0); entries.Add((w2.b.To - w2.b.Pcm.Length / 2 - info[w2.k].Start) / 48000.0); if (where == 1 && n < 30 && !clips.ContainsKey(w2.b.Style)) clips[w2.b.Style] = (cur, w2.k, w2.m);
+                cur = w2.k; seen.Add(cur); entered = w2.b.From; l2 = l1; l1 = w2.b.Style;
             }
-            lock (good) Console.WriteLine($"{k + 1}. RIEN {N(a)}");
-        });
+            Console.WriteLine($"{new[] { "vers la fin", "partout", "courts extraits" }[where]} : " + string.Join(", ", used.OrderByDescending(u => u.Value).Select(u => $"{u.Key} {u.Value}")) + $", rien {none} ; écoute médiane {played.Order().ElementAt(played.Count / 2):0} s (de {played.Min():0} à {played.Max():0}), entrée médiane {entries.Order().ElementAt(entries.Count / 2):0} s (max {entries.Max():0}) ; {clock.ElapsedMilliseconds / pairs} ms par paire");
+        }
+        foreach (var (m, x) in clips.OrderBy(c => c.Key))
+        {
+            var wav = Demo(Load(x.a), Load(x.b), x.m, out var rep); File.WriteAllBytes(Path.Combine(sortie, m + ".wav"), wav); Console.WriteLine($"{m} {x.m.Score} %  {N(x.a)} (à {x.m.From / 48000.0:0} s)  →  {N(x.b)} (à {x.m.To / 48000.0:0} s)\n     {rep}");
+        }
         return 0;
     }
     /// <summary>Juge séparé du mélangeur : volume dans quatre bandes, tiers par tiers. Aucune étape commune avec Dj.</summary>
@@ -74,13 +83,13 @@ static class DjTest
     /// <summary>Morceaux fabriqués, dont le rythme exact est connu : le calage doit tomber juste à 12 ms près, du début à la fin.</summary>
     static void Made()
     {
-        int good = 0, none = 0, wrong = 0; var worst = 0.0; var gate = new object();
+        int good = 0, none = 0, wrong = 0, hard = 0, onBeat = 0, barA = 0, barB = 0; var worst = 0.0; var gate = new object();
         System.Threading.Tasks.Parallel.For(0, 48, new ParallelOptions { MaxDegreeOfParallelism = 6 }, k =>
         {
             var rng = new Random(k); double bpm = 78 + rng.NextDouble() * 85, other = bpm * (1 + (rng.NextDouble() - .5) * .14); int style = k % 4;
             (float[] pcm, double first) Song(double tempo, int seed)
             {
-                var g = new Random(seed); int n = 75 * 48000; var o = new float[n]; double beat = 48000 * 60 / tempo, first = 2000 + g.NextDouble() * beat; double tone = 110 * Math.Pow(2, g.Next(12) / 12.0);
+                var g = new Random(seed); int n = 130 * 48000; var o = new float[n]; double beat = 48000 * 60 / tempo, first = 2000 + g.NextDouble() * beat; double tone = 110 * Math.Pow(2, g.Next(12) / 12.0);
                 for (int i = 0; i < n; i++) o[i] = (float)(.05 * Math.Sin(2 * Math.PI * tone * i / 48000) + .04 * Math.Sin(2 * Math.PI * tone * 1.5 * i / 48000));
                 void Kick(double at, float v) { double ph = 0; for (int i = 0; i < 9000 && at + i < n; i++) { ph += 2 * Math.PI * (48 + 90 * Math.Exp(-i / 900.0)) / 48000; if (at + i >= 0) o[(int)at + i] += v * (float)(Math.Sin(ph) * Math.Exp(-i / 3500.0)); } }
                 void Snare(double at, float v, double len) { for (int i = 0; i < len * 4 && at + i < n; i++) if (at + i >= 0) o[(int)at + i] += v * (float)((g.NextDouble() - .5 + .6 * Math.Sin(2 * Math.PI * 260 * i / 48000)) * Math.Exp(-i / len)); }
@@ -92,13 +101,18 @@ static class DjTest
             }
             var (pa, fa) = Song(bpm, k * 2 + 1); var (pb, fb) = Song(other, k * 2 + 2); var a = Dj.AnalyseRaw(pa); var b = Dj.AnalyseRaw(pb); var m = Dj.Places(a, b)[0]; lock (gate)
             {
+                foreach (var h in Dj.Places(a, b, new Plan(1, Moves.Cut | Moves.Echo | Moves.Roll | Moves.Brake)).Concat(Dj.Now(a, b, new Plan(1, Moves.All), 20 * 48000)))
+                {
+                    if (!h.Hard) { Console.WriteLine("   geste absent"); continue; } double oa = (h.From + 576 - fa) / (48000 * 60 / bpm), ob = (h.To + 576 - fb) / (48000 * 60 / other), ea = Math.Abs(oa - Math.Round(oa)) * 60000 / bpm, eb = Math.Abs(ob - Math.Round(ob)) * 60000 / other;
+                    hard++; if (Math.Max(ea, eb) <= 15) onBeat++; else if (k < 16 && h.Style == Moves.Cut) Console.WriteLine($"   style {style}, {bpm:0.0} → {other:0.0}, lu {a.Tail.Bpm:0.0} et {b.Head.Bpm:0.0} : sortie {(oa - Math.Floor(oa)):0.00}, entrée {(ob - Math.Floor(ob)):0.00} de battement"); if (((int)Math.Round(oa) & 3) == 0) barA++; if (((int)Math.Round(ob) & 3) == 0) barB++;
+                }
                 if (!m.Synced) { none++; return; } double ba = 48000 * 60 / bpm, bb = 48000 * 60 / other, bad = 0;
                 // Chaque temps de A doit tomber sur un temps de B (au demi-temps près pour les rythmes lents).
                 for (double t = 0; t <= m.Frames; t += m.Frames / 8) { double x = (m.From + t - fa) / ba, y = (m.To + t * m.Speed - fb) / bb, d = x - y; d -= Math.Round(d); bad = Math.Max(bad, Math.Abs(d) * ba / 48); }
                 worst = Math.Max(worst, bad); if (bad <= 12) good++; else { wrong++; Console.WriteLine($"   faux : style {style}, {bpm:0.0} → {other:0.0}, {bad:0} ms"); }
             }
         });
-        Console.WriteLine($"morceaux fabriqués : {good} justes, {wrong} faux, {none} sans calage trouvé (pire écart {worst:0} ms)");
+        Console.WriteLine($"morceaux fabriqués : {good} justes, {wrong} faux, {none} sans calage trouvé (pire écart {worst:0} ms)"); Console.WriteLine($"gestes : {onBeat}/{hard} pile sur un battement ; premier temps de la mesure : sortie {barA}, entrée {barB}");
     }
     static byte[] Demo(TrackData a, TrackData b, Blend m, out string report)
     {

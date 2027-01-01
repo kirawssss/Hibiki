@@ -94,6 +94,10 @@ public sealed class Settings
     public bool Autoplay { get; set; } = true;
     /// <summary>Mode DJ : la suite est choisie pour s'enchaîner avec le titre en cours.</summary>
     public bool Dj { get; set; }
+    /// <summary>Où passer d'un titre à l'autre : 0 vers la fin, 1 partout, 2 courts extraits.</summary>
+    public int DjWhere { get; set; } = 1;
+    /// <summary>Gestes permis (voir Hibiki.Audio.Moves).</summary>
+    public int DjMoves { get; set; } = 63;
     public bool Motion { get; set; } = true;
     public double CacheGb { get; set; } = 2;
     public double Volume { get; set; } = 0.7;

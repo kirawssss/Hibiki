@@ -1,3 +1,4 @@
+using Hibiki.Audio;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -270,9 +271,24 @@ public sealed class BlockView : ContentControl
 
     static FrameworkElement DjView()
     {
-        var p = W.Player; var g = new Grid { Margin = new(10, 12, 10, 2) }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var s = new StackPanel { Margin = new(0, 0, 14, 0) }; s.Children.Add(Ui.Text("Mode DJ", 13.5, "Ink", FontWeights.SemiBold)); var h = Ui.Text("Choisit la suite qui s'enchaîne le mieux et cale les battements.", 12.5, "Ink2"); h.TextWrapping = TextWrapping.Wrap; s.Children.Add(h); g.Children.Add(s);
-        var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = p.Store.Settings.Dj, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(c, "Mode DJ"); c.Click += (_, _) => { bool on = c.IsChecked == true; p.Dispatch(() => p.SetDj(on)); }; Grid.SetColumn(c, 1); g.Children.Add(c); return g;
+        var p = W.Player; bool on = p.Store.Settings.Dj; var g = new Grid { Margin = new(10, 12, 10, 2) }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        string what = !on ? "Choisit la suite et enchaîne comme un DJ." : p.Mixing ? "Ça part au prochain temps fort…" : p.BridgeAt is { } at ? $"{Player.Name(p.NextMove!.Value)} à {(int)at / 60}:{(int)at % 60:00}" : "Compare les titres à venir…";
+        var s = new StackPanel { Margin = new(0, 0, 14, 0) }; s.Children.Add(Ui.Text("Mode DJ", 13.5, "Ink", FontWeights.SemiBold)); var h = Ui.Text(what, 12.5, "Ink2"); h.TextWrapping = TextWrapping.Wrap; s.Children.Add(h); g.Children.Add(s);
+        var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = on, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(c, "Mode DJ"); c.Click += (_, _) => { bool v = c.IsChecked == true; p.Dispatch(() => p.SetDj(v)); }; Grid.SetColumn(c, 1); g.Children.Add(c);
+        if (!on) return g;
+        var all = new StackPanel(); all.Children.Add(g); var go = new Button { Style = Ui.Res<Style>("PillBtn"), Content = "Enchaîner maintenant", Margin = new(10, 10, 10, 0), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !p.Mixing }; go.Click += (_, _) => p.Dispatch(p.MixNow); all.Children.Add(go); return all;
+    }
+
+    /// <summary>Boutons à bascule côte à côte, qui passent à la ligne.</summary>
+    internal static FrameworkElement Pills(IEnumerable<(string text, string help, Func<bool> on, Action click)> items)
+    {
+        var w = new WrapPanel { MaxWidth = 330, HorizontalAlignment = HorizontalAlignment.Right }; Action? paint = null;
+        foreach (var (text, help, on, click) in items)
+        {
+            var b = new Button { Content = text, ToolTip = help, Margin = new(0, 0, 8, 8) }; void Paint() => b.Style = Ui.Res<Style>(on() ? "PrimaryBtn" : "PillBtn"); Paint(); paint += Paint; b.Click += (_, _) => { click(); paint?.Invoke(); System.Windows.Automation.AutomationProperties.SetItemStatus(b, on() ? "Activé" : "Désactivé"); };
+            System.Windows.Automation.AutomationProperties.SetItemStatus(b, on() ? "Activé" : "Désactivé"); w.Children.Add(b);
+        }
+        return w;
     }
 
     static FrameworkElement HeroView(Hero h)
@@ -441,10 +457,10 @@ static class SettingsView
 {
     public static FrameworkElement Build()
     {
-        var w = MainWindow.It; var p = w.Player; var st = p.Store.Settings; var root = new StackPanel { MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(4, 0, 0, 30) };
+        var w = MainWindow.It; var p = w.Player; var st = p.Store.Settings; var root = new StackPanel { Width = 720, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(4, 0, 0, 30) };
         void Row(string title, string help, FrameworkElement c)
         {
-            var g = new Grid { Margin = new(0, 0, 0, 26), Width = 690 }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var g = new Grid { Margin = new(0, 0, 30, 26) }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var s = new StackPanel { Margin = new(0, 0, 30, 0) }; s.Children.Add(Ui.Text(title, 15, "Ink", FontWeights.SemiBold)); var h = Ui.Text(help, 13, "Ink2"); h.TextWrapping = TextWrapping.Wrap; h.Margin = new(0, 3, 0, 0); s.Children.Add(h); g.Children.Add(s); c.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(c, 1); g.Children.Add(c); root.Children.Add(g);
         }
         FrameworkElement Slide(double min, double max, double v, double tick, Func<double, string> f, Action<double> set)
@@ -454,7 +470,11 @@ static class SettingsView
         }
         CheckBox Toggle(bool v, string name, Action<bool> set) { var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = v }; System.Windows.Automation.AutomationProperties.SetName(c, name); c.Click += (_, _) => { set(c.IsChecked == true); p.Store.Save(); p.Apply(); }; return c; }
         Row("Transition entre les titres", "Le titre suivant démarre pendant que l'autre s'éteint. À 0, ils s'enchaînent sans coupure.", Slide(0, 12, st.Crossfade, 1, v => v == 0 ? "Sans" : $"{v:0} s", v => { st.Crossfade = v; p.Apply(); }));
-        Row("Mode DJ", "Hibiki compare le rythme, les notes et le volume des titres à venir, choisit celui qui s'enchaîne le mieux et cale les battements. Il télécharge quelques titres d'avance.", Toggle(st.Dj, "Mode DJ", v => p.SetDj(v)));
+        Row("Mode DJ", "Hibiki compare les titres à venir, choisit celui qui s'enchaîne le mieux et passe de l'un à l'autre comme un DJ. Il télécharge quelques titres d'avance.", Toggle(st.Dj, "Mode DJ", v => p.SetDj(v)));
+        (string, string, Func<bool>, Action) Spot(string t, string help, int w) => (t, help, () => st.DjWhere == w, () => p.SetDjWhere(w));
+        Row("DJ : où enchaîner", "Vers la fin : les titres passent presque en entier. Partout : au moins la moitié du titre, puis au meilleur moment. Courts extraits : environ une minute par titre.", BlockView.Pills(new[] { Spot("Vers la fin", "Presque tout le titre", 0), Spot("Partout", "Au moins la moitié du titre", 1), Spot("Courts extraits", "Environ une minute", 2) }));
+        (string, string, Func<bool>, Action) Move(Moves m, string help) => (Player.Name(m), help, () => (p.MovesOn & m) != 0, () => p.SetDjMove(m, (p.MovesOn & m) == 0));
+        Row("DJ : gestes", "Hibiki choisit parmi ceux qui sont allumés et évite de refaire le même deux fois de suite. Si tout est éteint, il fait un simple fondu.", BlockView.Pills(new[] { Move(Moves.Mix, "Les deux titres jouent ensemble, battements calés"), Move(Moves.Filter, "Le titre s'amincit pendant que le suivant arrive"), Move(Moves.Cut, "Arrêt net, le suivant part sur le temps fort"), Move(Moves.Echo, "Le titre s'arrête et rebondit en écho"), Move(Moves.Roll, "Le dernier temps tourne en boucle de plus en plus vite"), Move(Moves.Brake, "Le titre ralentit comme un vinyle qu'on arrête") }));
         Row("Volume égal entre les titres", "Baisse les titres trop forts et remonte les plus faibles.", Toggle(st.Normalize, "Volume égal", v => st.Normalize = v));
         Row("Continuer avec des titres similaires", "Quand la file se termine, Hibiki enchaîne dans le même style, en évitant ce que tu viens d'entendre.", Toggle(st.Autoplay, "Titres similaires", v => { st.Autoplay = v; p.PrepareNext(); }));
         static Slider Share(double v, Action<double> set) { var s = new Slider { Minimum = 0, Maximum = 1, Value = v, Width = 190, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(s, "Part de découvertes"); s.ValueChanged += (_, _) => set(s.Value); return s; }
@@ -482,6 +502,7 @@ static class SettingsView
         Head("Raccourcis");
         foreach (var (k, t) in new[] { ("Espace", "Lecture ou pause"), ("Ctrl + ← →", "Titre précédent ou suivant"), ("← →", "Reculer ou avancer de 5 secondes"), ("Ctrl + F", "Rechercher"), ("Ctrl + L", "Aimer le titre en cours"), ("Échap", "Fermer l'écran de lecture") })
         { var g = new Grid { Margin = new(0, 0, 0, 12) }; g.ColumnDefinitions.Add(new() { Width = new(150) }); g.ColumnDefinitions.Add(new()); g.Children.Add(Ui.Text(k, 14, "Ink")); var x = Ui.Text(t, 14, "Ink2"); Grid.SetColumn(x, 1); g.Children.Add(x); root.Children.Add(g); }
-        return root;
+        // La page suit la place disponible, par exemple quand la file est ouverte à côté.
+        var page = new Grid(); page.SizeChanged += (_, e) => root.Width = Math.Clamp(e.NewSize.Width - 4, 420, 720); page.Children.Add(root); return page;
     }
 }

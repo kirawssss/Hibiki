@@ -180,7 +180,7 @@ public sealed partial class Player
 
     async Task Load(double at, double fade)
     {
-        int v = ++_ver; _nextVer++;
+        int v = ++_ver; _nextVer++; _bridge = null; _mixing = false;
         Listen(); Close(_how); _how = Leave.Other;
         var t = Current; if (t == null) return;
         Loading = true; _resumeAt = at; TransitionSeconds = fade;
@@ -231,7 +231,7 @@ public sealed partial class Player
         return $"problème dans Hibiki ({e.GetType().Name}).";
     }
 
-    void Started(Track t) { Open(t); Store.Played(t); SaveQueue(); }
+    void Started(Track t) { Entered(t); Open(t); Store.Played(t); SaveQueue(); }
 
     void OnAdvanced(Track? t)
     {
@@ -261,7 +261,7 @@ public sealed partial class Player
 
     public async void PrepareNext()
     {
-        int v = ++_nextVer;
+        int v = ++_nextVer; _mixing = false;
         Engine.SetNext(null, null);
         if (StopAfterTrack) return;
         for (int guard = 0; guard < 5; guard++)

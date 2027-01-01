@@ -1,7 +1,7 @@
 <Project>
   <!-- Un seul numéro de version pour Windows, Android et iPhone : une release GitHub contient les trois. -->
   <PropertyGroup>
-    <Version Condition="'$(Version)' == ''">2.3.0</Version>
+    <Version Condition="'$(Version)' == ''">2.4.0</Version>
     <!-- Les fichiers publiés ne contiennent pas le chemin du dossier de compilation. -->
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
   </PropertyGroup>

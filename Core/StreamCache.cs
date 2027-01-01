@@ -270,7 +270,7 @@ public sealed class StreamCache
         finally { _analysis.Release(); }
     }
 
-    string DjFile(string id) => Path.Combine(Store.Dir, "dj", id + ".json");
+    string DjFile(string id) => Path.Combine(Store.Dir, "dj" + DjInfo.Current, id + ".json");
     public bool Compared(string id) => File.Exists(DjFile(id));
     /// <summary>Début et fin d'un titre pour le mode DJ. Reste connu même quand le son a quitté le cache.</summary>
     public async Task<DjInfo?> Edges(Track t)
