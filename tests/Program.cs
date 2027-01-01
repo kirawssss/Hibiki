@@ -5,6 +5,7 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 int bad = 0; void Ok(bool c, string m) { if (!c) bad++; Console.WriteLine((c ? "ok    " : "ECHEC ") + m); }
 string Show(Track t) => $"{t.Title} | {t.Artist} | {t.Album} | {t.Seconds}s";
 
+if (args.Length > 1 && args[0] == "dj") return DjTest.Run(args[1], args.Length > 2 ? args[2] : null);
 if (args.Contains("gouts")) return await Gouts.Run();
 if (args.Length > 1 && args[0] == "relecture") return await Relecture.Run(args[1]);
 var catalog = Task.Run(async () =>

@@ -92,6 +92,8 @@ public sealed class Settings
     public double Crossfade { get; set; } = 6;
     public bool Normalize { get; set; } = true;
     public bool Autoplay { get; set; } = true;
+    /// <summary>Mode DJ : la suite est choisie pour s'enchaîner avec le titre en cours.</summary>
+    public bool Dj { get; set; }
     public bool Motion { get; set; } = true;
     public double CacheGb { get; set; } = 2;
     public double Volume { get; set; } = 0.7;

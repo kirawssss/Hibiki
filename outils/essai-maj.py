@@ -1,7 +1,8 @@
 """Essai de la mise à jour Windows, de bout en bout, avec un faux serveur sur ce PC.
 essai-maj.py DOSSIER : contient vieux/, neuf/ et casse/Hibiki.exe compilés avec -p:MajEssai=http://127.0.0.1:8899"""
-import hashlib, http.server, json, os, shutil, subprocess, sys, threading, time
+import hashlib, http.server, json, os, re, shutil, subprocess, sys, threading, time
 base = os.path.abspath(sys.argv[1]); bad = 0; state = {}
+tag = 'v' + re.search(r'>([\d.]+)</Version>', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Directory.Build.props'), encoding='utf-8').read())[1]
 def ok(name, c):
     global bad; bad += not c; print(('ok    ' if c else 'ECHEC ') + name, flush=True)
 sha = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest() if os.path.exists(f) else None
@@ -11,7 +12,7 @@ class H(http.server.BaseHTTPRequestHandler):
         state['hits'].append(self.path); f = state['file']
         if self.path == '/latest':
             d = state.get('digest') or 'sha256:' + sha(f)
-            b = json.dumps({'tag_name': 'v2.2.0', 'body': '## New\n- **Updates** inside the app\n---\nInstall help', 'html_url': 'https://example.invalid', 'assets': [{'name': 'Hibiki.exe', 'size': os.path.getsize(f), 'digest': d, 'browser_download_url': 'http://127.0.0.1:8899/Hibiki.exe'}]}).encode()
+            b = json.dumps({'tag_name': tag, 'body': '## New\n- **Updates** inside the app\n---\nInstall help', 'html_url': 'https://example.invalid', 'assets': [{'name': 'Hibiki.exe', 'size': os.path.getsize(f), 'digest': d, 'browser_download_url': 'http://127.0.0.1:8899/Hibiki.exe'}]}).encode()
         else: b = open(f, 'rb').read()
         self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8899), H); threading.Thread(target=srv.serve_forever, daemon=True).start()

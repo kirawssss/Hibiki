@@ -20,7 +20,7 @@ public sealed partial class Engine : IDisposable
         public readonly float[] Buf = new float[Ring * 2];
         public int Head, Count; public long Pos; public bool Eof, Out;
         public long FadeLen, FadePos; public float Norm = -1, Level = 1, From = 1;
-        public volatile bool Closed;
+        public volatile bool Closed; public Bridge? Pre; public int PreIn, PreLeft; public bool Straight;
         public Deck(TrackData d, object? tag) { D = d; Tag = tag; R = new(d); }
     }
 
@@ -109,14 +109,17 @@ public sealed partial class Engine : IDisposable
         return Play(d, Math.Max(0.0001, seconds), 0.09, false);
     }
 
-    public void SetNext(TrackData? d, object? tag)
+    /// <param name="bridge">Passage déjà mélangé depuis le morceau en cours ; ignoré si son début est déjà dépassé.</param>
+    public void SetNext(TrackData? d, object? tag, Bridge? bridge = null)
     {
         Deck? deck = null;
         if (d != null)
         {
             deck = new Deck(d, tag);
             long s = Crossfade > 0 && d.Analysis is { } a ? a.Start : 0;
-            deck.R.Seek(s); deck.Pos = s;
+            if (bridge != null) lock (_l) if (_cur == null || _cur.D.Id != bridge.A || d.Id != bridge.B || _cur.Pos > bridge.OutAt - Rate) bridge = null;
+            if (bridge != null) { deck.Pre = bridge; deck.PreLeft = bridge.Pcm.Length / 2; deck.Norm = TargetGain(d); deck.R.Seek(bridge.To); deck.Pos = bridge.From; }
+            else { deck.R.Seek(s); deck.Pos = s; }
         }
         lock (_l) { if (_next != null) Close(_next); _next = deck; }
         _work.Set();
@@ -168,6 +171,17 @@ public sealed partial class Engine : IDisposable
                     long end = End(c), left = end - c.Pos;
                     if (_next is { } nx && (nx.Count > 0 || nx.Eof))
                     {
+                        if (nx.Pre is { } pre)
+                        {
+                            // Le passage contient déjà les deux morceaux : on y entre pile au bon échantillon.
+                            long wait = pre.OutAt - c.Pos;
+                            if (wait <= 0 || (c.Eof && c.Count == 0))
+                            {
+                                FadeOut(c, Rate / 50); c.Straight = nx.Straight = true; nx.FadeLen = Rate / 50; _cur = nx; _next = null; _endSent = false; advanced = nx.Tag; didAdvance = true; continue;
+                            }
+                            k = (int)Math.Min(k, wait);
+                            goto mix;
+                        }
                         long fade = Math.Min((long)(Crossfade * Rate), Math.Min(Len(c) / 3, Len(nx) / 3));
                         if (left <= fade || (c.Eof && c.Count == 0))
                         {
@@ -181,6 +195,7 @@ public sealed partial class Engine : IDisposable
                     }
                     else if (c.Eof && c.Count == 0 && !_endSent) { _endSent = true; ended = true; }
                 }
+                mix:
                 var part = o.Slice(done * 2, k * 2);
                 for (int i = _out.Count - 1; i >= 0; i--)
                 {
@@ -246,6 +261,7 @@ public sealed partial class Engine : IDisposable
     static long Len(Deck d) => d.D.Frames == long.MaxValue ? (long)(d.D.Seconds * Rate) : d.D.Frames;
     static float Soft(float x) { float a = Math.Abs(x); return a <= 0.9f ? x : Math.Sign(x) * (0.9f + 0.1f * MathF.Tanh((a - 0.9f) / 0.1f)); }
 
+    public float GainOf(TrackData d) => TargetGain(d);
     float TargetGain(TrackData d)
     {
         if (!Normalize) return 1;
@@ -266,15 +282,22 @@ public sealed partial class Engine : IDisposable
             if (d.FadePos < d.FadeLen)
             {
                 float t = ++d.FadePos / (float)d.FadeLen * MathF.PI / 2;
-                d.Level = d.Out ? d.From * MathF.Cos(t) : MathF.Sin(t);
+                float u = d.FadePos / (float)d.FadeLen;
+                d.Level = d.Straight ? d.Out ? d.From * (1 - u) : u : d.Out ? d.From * MathF.Cos(t) : MathF.Sin(t);
             }
             else d.Level = d.Out ? 0 : 1;
-            float g = d.Norm * d.Level;
+            float g = d.PreLeft > i ? d.Level : d.Norm * d.Level;
             int p = d.Head * 2;
             o[i * 2] += d.Buf[p] * g; o[i * 2 + 1] += d.Buf[p + 1] * g;
             if (++d.Head == Ring) d.Head = 0;
         }
-        d.Count -= n; d.Pos += n;
+        d.Count -= n;
+        if (d.Pre is { } p0 && d.PreLeft > 0)
+        {
+            // Pendant le passage, B avance à une vitesse un peu différente.
+            int k = Math.Min(n, d.PreLeft), all = p0.Pcm.Length / 2; d.PreLeft -= k; d.Pos = p0.From + (long)((p0.To - p0.From) * (double)(all - d.PreLeft) / all) + (n - k); if (d.PreLeft == 0) d.Pre = null;
+        }
+        else d.Pos += n;
     }
 
     // ---- décodage en avance ----
@@ -301,7 +324,9 @@ public sealed partial class Engine : IDisposable
             foreach (var d in decks)
                 while (!d.Eof && !d.Closed && d.Count < Ring - 5760)
                 {
-                    int n = d.R.Next(tmp);
+                    int n;
+                    if (d.Pre is { } pre && d.PreIn < pre.Pcm.Length) { n = Math.Min(5760, (pre.Pcm.Length - d.PreIn) / 2); Array.Copy(pre.Pcm, d.PreIn, tmp, 0, n * 2); d.PreIn += n * 2; }
+                    else n = d.R.Next(tmp);
                     if (n < 0) d.Eof = true;
                     if (n == 0) starving = true;
                     if (n <= 0) break;
@@ -336,7 +361,7 @@ public sealed partial class Engine : IDisposable
         }
     }
 
-    static void Fft(float[] re, float[] im)
+    internal static void Fft(float[] re, float[] im)
     {
         int n = re.Length;
         for (int i = 1, j = 0; i < n; i++)

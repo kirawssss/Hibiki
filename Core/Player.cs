@@ -9,7 +9,7 @@ using Hibiki.Audio;
 namespace Hibiki.Core;
 
 /// <summary>File d'attente et enchaînements. Tout se passe sur le fil de l'interface.</summary>
-public sealed class Player
+public sealed partial class Player
 {
     readonly Dispatcher _ui; readonly Random _rng = new();
     public Store Store { get; } public StreamCache Cache { get; } public Engine Engine { get; }
@@ -48,8 +48,9 @@ public sealed class Player
 
     public void Apply()
     {
-        bool fadeChanged = Engine.Crossfade != S.Crossfade;
-        Engine.Crossfade = S.Crossfade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq);
+        // En mode DJ, un enchaînement qui ne se cale pas garde au moins un vrai fondu.
+        double fade = S.Dj ? Math.Max(5, S.Crossfade) : S.Crossfade; bool fadeChanged = Engine.Crossfade != fade || (S.Dj && Engine.Normalize != S.Normalize); if (Engine.Normalize != S.Normalize) _bridge = null;
+        Engine.Crossfade = fade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq);
         if (fadeChanged && Engine.Loaded) PrepareNext();
     }
 
@@ -238,7 +239,7 @@ public sealed class Player
         int i = Index + 1 < Queue.Count && ReferenceEquals(Queue[Index + 1], t) ? Index + 1 : Queue.FindIndex(x => ReferenceEquals(x, t));
         if (i < 0) return;
         if (i != Index && _pending > 0) _pending--;
-        Close(Leave.Ended); Index = i; TransitionSeconds = Math.Max(0.5, S.Crossfade);
+        Close(Leave.Ended); Index = i; TransitionSeconds = _bridge?.B == t.Id ? _bridge.Overlap : Math.Max(0.5, Engine.Crossfade);
         Started(t);
         TrackChanged?.Invoke(); StateChanged?.Invoke();
         PrepareNext();
@@ -277,6 +278,7 @@ public sealed class Player
                 if (v != _nextVer) return;
                 Engine.SetNext(d, t);
                 if (i + 1 < Queue.Count) Cache.Hint(Queue[i + 1]);
+                if (S.Dj && S.Repeat != 2) await Arrange(v);
                 return;
             }
             catch (Exception e)
@@ -354,6 +356,8 @@ public sealed class Player
     {
         if (from <= Index || to <= Index || from >= Queue.Count || to >= Queue.Count || from == to) return;
         var t = Queue[from]; Queue.RemoveAt(from); Queue.Insert(to, t);
+        // Un titre posé en tête de file par l'utilisateur y reste : le DJ ne le remplace pas.
+        if (from <= Index + _pending && to > Index + _pending) _pending--; else if (from > Index + _pending && to <= Index + _pending + (S.Dj ? 1 : 0)) _pending++;
         Edited();
     }
 

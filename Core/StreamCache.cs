@@ -270,6 +270,25 @@ public sealed class StreamCache
         finally { _analysis.Release(); }
     }
 
+    string DjFile(string id) => Path.Combine(Store.Dir, "dj", id + ".json");
+    public bool Compared(string id) => File.Exists(DjFile(id));
+    /// <summary>Début et fin d'un titre pour le mode DJ. Reste connu même quand le son a quitté le cache.</summary>
+    public async Task<DjInfo?> Edges(Track t)
+    {
+        var f = DjFile(t.Id);
+        try { if (File.Exists(f) && JsonSerializer.Deserialize<DjInfo>(await File.ReadAllTextAsync(f).ConfigureAwait(false)) is { Version: DjInfo.Current } known) return known; } catch (Exception e) when (e is IOException or JsonException) { Log.Write("Repères DJ en cache", e); }
+        var d = await Open(t).ConfigureAwait(false); if (d.Seconds is < 45 or > 900) return null;
+        for (int k = 0; k < 450 && (!d.Complete || d.Analysis == null); k++) { if (d.Error != null) return null; await Task.Delay(200).ConfigureAwait(false); }
+        if (!d.Complete || d.Error != null || d.Analysis is not { } a) return null;
+        await _analysis.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var i = await Task.Factory.StartNew(() => { var me = Thread.CurrentThread; me.Priority = ThreadPriority.BelowNormal; try { return Dj.Analyse(d, a); } finally { me.Priority = ThreadPriority.Normal; } }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            Directory.CreateDirectory(Path.GetDirectoryName(f)!); await File.WriteAllTextAsync(f, JsonSerializer.Serialize(i)).ConfigureAwait(false); return i;
+        }
+        finally { _analysis.Release(); }
+    }
+
     public long Size() => new DirectoryInfo(Dir).EnumerateFiles().Sum(f => f.Length);
     public long OfflineSize() => new DirectoryInfo(OfflineDir).EnumerateFiles().Sum(f => f.Length);
 

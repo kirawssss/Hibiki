@@ -52,7 +52,8 @@ public static class Covers
     }
     public static FrameworkElement Of(Card c, double size, double radius, int px) => c.Own != null ? Of(c.Own, size, radius, px) : c.Id == "liked" ? Glyph(Ico.HeartFill, size, radius) : c.Id == "top" ? Glyph(Ico.Star, size, radius) : Image(c.Thumb, size, c.Kind == CardKind.Artist ? size / 2 : radius, px);
 }
-public sealed record QueueItem(Track T, int Index, bool Now);
+public sealed record QueueItem(Track T, int Index, bool Now, int? Fit = null);
+public sealed record DjSwitch;
 
 /// <summary>Page défilante virtualisée.</summary>
 public sealed class PageView : Grid
@@ -208,19 +209,19 @@ public sealed class QueueRow : Grid
 {
     static MainWindow W => MainWindow.It; static QueueRow? _from;
     readonly Border _bg = new() { CornerRadius = new(12), Background = Ui.Res<Brush>("Hover"), Opacity = 0 }, _art = new() { Width = 40, Height = 40, CornerRadius = new(8) }, _line = new() { Height = 2, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new(1), Opacity = 0 };
-    readonly TextBlock _t = Ui.Text("", 13.5, "Ink", FontWeights.SemiBold), _a = Ui.Text("", 12.5, "Ink2"); readonly Button _del; QueueItem? _it; Point _down;
+    readonly TextBlock _t = Ui.Text("", 13.5, "Ink", FontWeights.SemiBold), _a = Ui.Text("", 12.5, "Ink2"); readonly Button _del; readonly TextBlock _fit = Ui.Text("", 12.5, "Ink2", FontWeights.SemiBold); QueueItem? _it; Point _down;
     public QueueRow()
     {
         Height = 54; Background = Brushes.Transparent; AllowDrop = true; Cursor = Cursors.Hand;
         ColumnDefinitions.Add(new() { Width = new(54) }); ColumnDefinitions.Add(new()); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Images.SetPx(_art, 120); _line.SetResourceReference(Border.BackgroundProperty, "Accent"); SetColumnSpan(_bg, 3); SetColumnSpan(_line, 3);
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; s.Children.Add(_t); s.Children.Add(_a); SetColumn(s, 1);
-        _del = Ui.IconButton(Ico.Cancel, "Retirer de la file", () => { if (_it != null) W.Player.Remove(_it.Index); }, 32, 11); SetColumn(_del, 2); _del.Opacity = 0;
-        foreach (var e in new UIElement[] { _bg, _art, s, _del, _line }) Children.Add(e);
-        MouseEnter += (_, _) => { Ui.Fade(_bg, 1, 90); _del.Opacity = 1; }; MouseLeave += (_, _) => { Ui.Fade(_bg, 0, 160); _del.Opacity = 0; };
+        _del = Ui.IconButton(Ico.Cancel, "Retirer de la file", () => { if (_it != null) W.Player.Remove(_it.Index); }, 32, 11); SetColumn(_del, 2); _del.Opacity = 0; SetColumn(_fit, 2); _fit.VerticalAlignment = VerticalAlignment.Center; _fit.HorizontalAlignment = HorizontalAlignment.Right; _fit.Margin = new(8, 0, 10, 0); _fit.IsHitTestVisible = false;
+        foreach (var e in new UIElement[] { _bg, _art, s, _fit, _del, _line }) Children.Add(e);
+        MouseEnter += (_, _) => { Ui.Fade(_bg, 1, 90); _del.Opacity = 1; if (_it is { Now: false }) _fit.Opacity = 0; }; MouseLeave += (_, _) => { Ui.Fade(_bg, 0, 160); _del.Opacity = 0; _fit.Opacity = 1; };
         DataContextChanged += (_, _) =>
         {
-            _it = DataContext as QueueItem; if (_it == null) return; _t.Text = _it.T.Title; _a.Text = _it.T.Artist; Images.SetSrc(_art, _it.T.Thumb); _del.Visibility = _it.Now ? Visibility.Collapsed : Visibility.Visible;
+            _it = DataContext as QueueItem; if (_it == null) return; _t.Text = _it.T.Title; _a.Text = _it.T.Artist; _fit.Text = _it.Fit is { } f ? f + " %" : ""; ToolTip = _it.Fit is { } g ? $"S'enchaîne à {g} % avec le titre en cours" : null; if (_it.Fit >= 60) _fit.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); else _fit.Foreground = Ui.Res<Brush>("Ink2"); Images.SetSrc(_art, _it.T.Thumb); _del.Visibility = _it.Now ? Visibility.Collapsed : Visibility.Visible;
             if (_it.Now) _t.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); else _t.Foreground = Ui.Res<Brush>("Ink");
         };
         MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); if (e.ClickCount == 2 && _it is { Now: false }) W.Player.JumpTo(_it.Index); };
@@ -263,9 +264,16 @@ public sealed class BlockView : ContentControl
 
     static FrameworkElement Build(object o) => o switch
     {
-        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
+        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), DjSwitch => DjView(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
         Greeting g => new TextBlock { Text = g.Text, FontSize = 30, FontFamily = Ui.Display, FontWeight = FontWeights.SemiBold, Margin = new(4, 12, 0, 18) }, _ => new Border { Height = 24 }
     };
+
+    static FrameworkElement DjView()
+    {
+        var p = W.Player; var g = new Grid { Margin = new(10, 12, 10, 2) }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var s = new StackPanel { Margin = new(0, 0, 14, 0) }; s.Children.Add(Ui.Text("Mode DJ", 13.5, "Ink", FontWeights.SemiBold)); var h = Ui.Text("Choisit la suite qui s'enchaîne le mieux et cale les battements.", 12.5, "Ink2"); h.TextWrapping = TextWrapping.Wrap; s.Children.Add(h); g.Children.Add(s);
+        var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = p.Store.Settings.Dj, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(c, "Mode DJ"); c.Click += (_, _) => { bool on = c.IsChecked == true; p.Dispatch(() => p.SetDj(on)); }; Grid.SetColumn(c, 1); g.Children.Add(c); return g;
+    }
 
     static FrameworkElement HeroView(Hero h)
     {
@@ -446,6 +454,7 @@ static class SettingsView
         }
         CheckBox Toggle(bool v, string name, Action<bool> set) { var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = v }; System.Windows.Automation.AutomationProperties.SetName(c, name); c.Click += (_, _) => { set(c.IsChecked == true); p.Store.Save(); p.Apply(); }; return c; }
         Row("Transition entre les titres", "Le titre suivant démarre pendant que l'autre s'éteint. À 0, ils s'enchaînent sans coupure.", Slide(0, 12, st.Crossfade, 1, v => v == 0 ? "Sans" : $"{v:0} s", v => { st.Crossfade = v; p.Apply(); }));
+        Row("Mode DJ", "Hibiki compare le rythme, les notes et le volume des titres à venir, choisit celui qui s'enchaîne le mieux et cale les battements. Il télécharge quelques titres d'avance.", Toggle(st.Dj, "Mode DJ", v => p.SetDj(v)));
         Row("Volume égal entre les titres", "Baisse les titres trop forts et remonte les plus faibles.", Toggle(st.Normalize, "Volume égal", v => st.Normalize = v));
         Row("Continuer avec des titres similaires", "Quand la file se termine, Hibiki enchaîne dans le même style, en évitant ce que tu viens d'entendre.", Toggle(st.Autoplay, "Titres similaires", v => { st.Autoplay = v; p.PrepareNext(); }));
         static Slider Share(double v, Action<double> set) { var s = new Slider { Minimum = 0, Maximum = 1, Value = v, Width = 190, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(s, "Part de découvertes"); s.ValueChanged += (_, _) => set(s.Value); return s; }

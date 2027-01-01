@@ -404,8 +404,8 @@ public partial class MainWindow : Window
     void FillQueue()
     {
         if (_queue == null) return; double at = _queue.Scroll?.VerticalOffset ?? 0; var l = new List<object>();
-        if (Player.Current is { } c) { l.Add(new Section("En lecture")); l.Add(new QueueItem(c, Player.Index, true)); }
-        if (Player.Index + 1 < Player.Queue.Count) { l.Add(new Section("À suivre")); for (int i = Player.Index + 1; i < Player.Queue.Count; i++) l.Add(new QueueItem(Player.Queue[i], i, false)); }
+        if (Player.Current is { } c) { l.Add(new Section("En lecture")); l.Add(new QueueItem(c, Player.Index, true)); l.Add(new DjSwitch()); }
+        if (Player.Index + 1 < Player.Queue.Count) { l.Add(new Section("À suivre")); for (int i = Player.Index + 1; i < Player.Queue.Count; i++) l.Add(new QueueItem(Player.Queue[i], i, false, Player.Fit(Player.Queue[i]))); }
         if (l.Count == 0) l.Add(new Note("La file est vide", "Lance un titre pour la remplir.")); _queue.Set(l, false); _queue.Scroll?.ScrollToVerticalOffset(at);
     }
 

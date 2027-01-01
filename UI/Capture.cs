@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Hibiki.Audio;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -62,6 +64,26 @@ static class Capture
                 p.Store.Settings.Autoplay = false; var solo = q[3].Mine(); int n3 = Pl(solo); p.Play(new[] { solo }, 0); await Until(() => !p.Loading, 15); p.Seek(p.Duration - 2); bool over = await Until(() => !p.WantPlay, 10); p.Toggle(); bool on = await Until(() => p.Engine.Position is > 32 and < 60, 40); Line($"   fin atteinte {over}, relancé {on}"); p.Close(Leave.Other); Check("titre fini puis relancé : la deuxième écoute compte", Pl(solo) == n3 + 1);
                 p.Store.Settings.Autoplay = true; var clock = Stopwatch.StartNew(); p.PlayRadio(q[1].Mine()); bool r = await Until(() => p.Queue.Count >= 12, 10); Check($"lancer une radio : {p.Queue.Count} titres en {clock.ElapsedMilliseconds} ms", r);
                 Check("historique sans marque de recommandation", p.Store.M.History.All(x => !x.Auto)); stop = true; return;
+            }
+            if (Environment.GetCommandLineArgs().Contains("dj-ligne"))
+            {
+                // En ligne, à partir d'un seul titre : la file se remplit, quelques titres sont téléchargés et comparés, un passage est prêt.
+                st.Settings.Autoplay = true; st.Settings.Repeat = 0; st.Settings.Shuffle = false; st.Settings.Dj = false; var one = st.M.History.First(t => p.Cache.OnDisk(t.Id)); p.Play(new List<Track> { one }, 0, false); await Until(() => !p.Loading && p.Engine.Position > .5, 20);
+                var c = Stopwatch.StartNew(); p.SetDj(true); await Until(() => p.BridgeAt != null, 75); Line($"{c.Elapsed.TotalSeconds:0} s, file de {p.Queue.Count} : " + string.Join(", ", p.Queue.Skip(1).Take(10).Select(t => $"{t.Title} {p.Fit(t)}")));
+                Check("des titres sont comparés", p.Queue.Skip(1).Count(t => p.Fit(t) != null) >= 3); Check("passage préparé", p.BridgeAt != null); Check("la musique n'a pas été coupée", p.Current?.Id == one.Id && p.Engine.Position > 1); Shot("dj-ligne"); return;
+            }
+            if (Environment.GetCommandLineArgs().Contains("dj"))
+            {
+                // Hors ligne, avec les seuls titres du cache : la suite doit être choisie, calée, et reprendre la main à l'utilisateur.
+                var songs = st.M.History.Where(t => p.Cache.OnDisk(t.Id)).DistinctBy(t => t.Id).Take(14).ToList(); st.Settings.Autoplay = false; st.Settings.Repeat = 0; st.Settings.Shuffle = false; Line($"{songs.Count} titres sur le disque"); // On part d'un titre qui a au moins un passage calé avec les suivants, sinon le test dépendrait du hasard.
+                var ends = new List<(Track t, TrackData d, DjInfo i)>(); foreach (var t in songs) if (await p.Cache.Edges(t) is { } e) ends.Add((t, await p.Cache.Open(t), e));
+                var start = await Task.Run(() => ends.Take(8).FirstOrDefault(a => ends.Any(b => b.t != a.t && Dj.Join(a.d, b.d, Dj.Places(a.i, b.i), 1, 1) != null))); Check("un passage possible existe", start.t != null); if (start.t != null) { songs.Remove(start.t); songs.Insert(0, start.t); }
+                p.Play(songs, 0, false); w.ToggleQueue(); await Until(() => !p.Loading && p.Engine.Position > .5, 15);
+                var first = p.Queue[1]; var c = Stopwatch.StartNew(); p.SetDj(true); await Until(() => p.Queue.Skip(1).Take(10).Count(t => p.Fit(t) != null) >= 8 && p.BridgeAt != null || c.Elapsed.TotalSeconds > 40, 45); await Task.Delay(1200); Line($"comparaison en {c.Elapsed.TotalSeconds:0.0} s : " + string.Join(", ", p.Queue.Skip(1).Take(10).Select(t => $"{t.Title} {p.Fit(t)}"))); Shot("dj-file");
+                Check("le meilleur passe en premier", p.Queue.Skip(1).Take(10).Max(t => p.Fit(t) ?? 0) - (p.Fit(p.Queue[1]) ?? 0) <= 20); Check("passage préparé", p.BridgeAt != null);
+                if (p.BridgeAt is { } cue) { var next = p.Queue[1]; p.Seek(cue - 6); await Task.Delay(2500); Check("le passage survit à un saut", p.BridgeAt == cue); await Until(() => p.Index == 1, 12); Check("enchaînement au bon moment, sur le bon titre", p.Current == next && p.Engine.Current?.Id == next.Id); double a = p.Position; await Task.Delay(3000); Line($"position {a:0.0} puis {p.Position:0.0}"); Check("le titre suivant avance normalement", Math.Abs(p.Position - a - 3) < .5); }
+                await Task.Delay(1500); var mine = p.Queue[^1]; p.Move(p.Queue.Count - 1, p.Index + 1); await Task.Delay(4000); Check("un titre placé en tête par l'utilisateur y reste", p.Queue[p.Index + 1] == mine);
+                p.SetDj(false); await Task.Delay(1500); Check("arrêt du mode : plus de notes ni de passage", p.BridgeAt == null && p.Queue.All(t => p.Fit(t) == null)); int i0 = p.Index; p.Seek(p.Duration - 9); await Until(() => p.Index == i0 + 1, 12); Check("fondu normal après l'arrêt", p.Index == i0 + 1); return;
             }
             if (Environment.GetCommandLineArgs().Contains("relecture"))
             {
