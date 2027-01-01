@@ -1,0 +1,13 @@
+<Project>
+  <!-- Un seul numéro de version pour Windows, Android et iPhone : une release GitHub contient les trois. -->
+  <PropertyGroup>
+    <Version Condition="'$(Version)' == ''">2.2.0</Version>
+    <!-- Les fichiers publiés ne contiennent pas le chemin du dossier de compilation. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
+  <!-- Essais seulement : dotnet build -p:MajEssai=http://127.0.0.1:8899 cherche les mises à jour sur ce PC. -->
+  <ItemGroup Condition="'$(MajEssai)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>MajEssai</_Parameter1><_Parameter2>$(MajEssai)</_Parameter2></AssemblyAttribute>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(MajCassee)' == '1'"><DefineConstants>$(DefineConstants);MAJ_CASSEE</DefineConstants></PropertyGroup>
+</Project>

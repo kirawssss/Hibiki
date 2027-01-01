@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -167,6 +167,8 @@ sealed class Appareil : Device
         app.SetAlternateIconName(key == Icons.Default ? null : key, erreur => resultat.TrySetResult(erreur == null));
         return resultat.Task;
     }
+
+    public override string UpdateFile => "Hibiki.ipa";
 
     public override void Tick()
     {

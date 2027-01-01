@@ -32,7 +32,7 @@ public sealed class Shell : Panel
         It = this; Background = Ui.Dark; ClipToBounds = true; Mini = new MiniPlayer(); Full = new FullPlayer { IsVisible = false }; Children.Add(_back); Children.Add(_host);
         for (int i = 0; i < Tabs.Length; i++) { var (n, k, g, _) = Tabs[i]; var s = Ui.Stack(3, new Glyph(g, 24) { HorizontalAlignment = HorizontalAlignment.Center }, new TextBlock { Text = n, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center }); s.VerticalAlignment = VerticalAlignment.Center; var b = new Press(s, () => Tab(k), .9) { Tag = k }; Avalonia.Automation.AutomationProperties.SetName(b, n); _tabs.Children.Add(b.At(i)); }
         _bottom.VerticalAlignment = VerticalAlignment.Bottom; _bottom.Children.Add(Mini); _bottom.Children.Add(new Border { Child = _tabs, Background = Ui.B("#F507040F"), BorderBrush = Ui.B("#14FFFFFF"), BorderThickness = new(0, 1, 0, 0) }); Children.Add(_bottom);
-        _pill.Child = new Press(_pillText, () => { if (Hub.S.OfflineMode) Off.SetMode(false); else { Say("Nouvel essai de connexion…"); _ = Off.Probe(); } }) { Background = Ui.Accent, CornerRadius = new(14), Padding = new(14, 6) }; _pill.HorizontalAlignment = HorizontalAlignment.Center; _pill.VerticalAlignment = VerticalAlignment.Top; Children.Add(_pill); Children.Add(Full); Children.Add(Sheet);
+        _pill.Child = new Press(_pillText, () => { if (Hub.S.OfflineMode) Off.SetMode(false); else { Say("Nouvel essai de connexion…"); _ = Off.Probe(); } }) { Background = Ui.Accent, CornerRadius = new(14), Padding = new(14, 6) }; _pill.HorizontalAlignment = HorizontalAlignment.Center; _pill.VerticalAlignment = VerticalAlignment.Top; Children.Add(_pill); Children.Add(_maj); Children.Add(Full); Children.Add(Sheet);
         _toastBtn = new Press(Ui.Text("Annuler", 14.5, Ui.Accent, FontWeight.Bold), () => { var a = _toastAct; HideToast(); a?.Invoke(); }) { Padding = new(14, 8) }; _toast = new Border { Child = Ui.Cols("*,Auto", _toastText, _toastBtn), Background = Ui.Solid, BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(18), Padding = new(18, 12, 10, 12), VerticalAlignment = VerticalAlignment.Bottom, IsVisible = false, MaxWidth = 520 }; Children.Add(_toast); _toastOff.Tick += (_, _) => HideToast(); _tick.Tick += (_, _) => Progress();
     }
 
@@ -40,17 +40,17 @@ public sealed class Shell : Panel
     {
         base.OnAttachedToVisualTree(e); It = this; var top = TopLevel.GetTopLevel(this)!;
         if (top.InsetsManager is { } im) { im.DisplayEdgeToEdgePreference = true; im.SafeAreaChanged += Insets; Insets(im, null!); } else Inset(new(0, 6, 0, 0)); top.BackRequested += BackKey; if (top.InputPane is { } ip) ip.StateChanged += Keyboard;
-        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown;
-        Mode(); OnTrack(); OnState(); _tick.Start();
+        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer;
+        Mode(); OnTrack(); OnState(); _tick.Start(); Offer();
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown;
+        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer;
     }
     // Au tout début, Android donne des marges en pixels : on les relit une fois la taille connue.
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); if (TopLevel.GetTopLevel(this)?.InsetsManager is { } im) Inset(im.SafeAreaPadding); }
     void Insets(object? s, EventArgs e) { if (s is Avalonia.Controls.Platform.IInsetsManager m) Inset(m.SafeAreaPadding); }
-    void Inset(Thickness t) { Safe = t; Mini.Margin = new(10 + t.Left, 0, 10 + t.Right, 6); _tabs.Margin = new(6 + t.Left, 0, 6 + t.Right, t.Bottom); _pill.Margin = new(0, t.Top + 4, 0, 0); Full.Inset(t); Sheet.Inset(t); foreach (var p in _pages.Append(_page)) if (p != null) Pad(p); }
+    void Inset(Thickness t) { Safe = t; Mini.Margin = new(10 + t.Left, 0, 10 + t.Right, 6); _tabs.Margin = new(6 + t.Left, 0, 6 + t.Right, t.Bottom); _pill.Margin = new(0, t.Top + 4, 0, 0); _maj.Margin = new(12 + t.Left, t.Top + 8, 12 + t.Right, 0); Full.Inset(t); Sheet.Inset(t); foreach (var p in _pages.Append(_page)) if (p != null) Pad(p); }
     void Pad(Page p) { bool mini = P.Current != null; p.Pad(new(0, Safe.Top + 8 + (Off.Active ? 30 : 0), 0, Safe.Bottom + 58 + (mini ? 72 : 0) + 18)); p.Margin = new(Safe.Left, 0, Safe.Right, 0); _toast.Margin = new(14, 0, 14, Safe.Bottom + 58 + (mini ? 76 : 8)); }
     void Keyboard(object? s, Avalonia.Controls.Platform.InputPaneStateEventArgs e) { bool up = e.NewState == Avalonia.Controls.Platform.InputPaneState.Open; _bottom.IsVisible = !up; Sheet.Keyboard(up ? e.EndRect.Height : 0); }
     void Shown() { if (Device.Visible) { _tick.Start(); OnTrack(); OnState(); Progress(); } else _tick.Stop(); }
@@ -81,6 +81,21 @@ public sealed class Shell : Panel
         _toastText.Text = m; _toastAct = act; _toastBtn.IsVisible = act != null; if (btn != null) ((TextBlock)_toastBtn.Child!).Text = btn; _toastOff.Stop(); if (!stay) { _toastOff.Interval = TimeSpan.FromSeconds(act != null ? 6 : 3.6); _toastOff.Start(); } if (!_toast.IsVisible) { _toast.IsVisible = true; Ui.Enter(_toast, 24, 260); }
     }
     public void HideToast() { if (!_toast.IsVisible) return; _toastOff.Stop(); _toastAct = null; Ui.Tween(_toast, 160, k => _toast.Opacity = 1 - k, () => { if (!_toastOff.IsEnabled) _toast.IsVisible = false; _toast.Opacity = 1; }); }
+
+    // ---- mise à jour ----
+
+    readonly Border _maj = new() { Background = Ui.Solid, BorderBrush = Ui.Line, BorderThickness = new(1), CornerRadius = new(20), Padding = new(18, 14), VerticalAlignment = VerticalAlignment.Top, MaxWidth = 520, IsVisible = false, BoxShadow = BoxShadows.Parse("0 12 40 0 #90000000") };
+    void Offer()
+    {
+        if (Hub.Update is not { } u || _maj.IsVisible) return; void Hide() { Hub.DropUpdate(); _maj.IsVisible = false; }
+        var notes = new ScrollViewer { MaxHeight = 170, Content = Ui.Text(u.r.Notes, 14, Ui.Ink2, wrap: true) }; Press go = null!;
+        go = Ui.Pill(u.file != null ? "Installer" : "Voir", async () =>
+        {
+            if (u.file == null) { Hide(); if (Uri.TryCreate(u.r.Page, UriKind.Absolute, out var page) && page.Scheme == "https") _ = TopLevel.GetTopLevel(this)!.Launcher.LaunchUriAsync(page); return; }
+            go.IsEnabled = false; try { if (!await Task.Run(() => Updater.Valid(u.file, u.r))) throw new InvalidOperationException("Le fichier a changé"); Hub.Flush(); await Device.It.Install(u.file); } catch (OperationCanceledException) { } catch (Exception e) { Log.Write("Installation de la mise à jour", e); Hide(); Say("La mise à jour n'a pas pu s'installer. Hibiki reste comme avant."); } go.IsEnabled = true;
+        }, true); Avalonia.Automation.AutomationProperties.SetName(go, "Installer la mise à jour");
+        _maj.Child = Ui.Stack(10, Ui.Text($"Hibiki {u.r.Version} est {(u.file != null ? "prêt" : "disponible")}", 17, null, FontWeight.Bold), notes, Ui.Cols("Auto,Auto", go, Ui.Pill("Plus tard", Hide).M(10))); _maj.IsVisible = true; Ui.Enter(_maj, -20, 300);
+    }
 
     // ---- navigation ----
 

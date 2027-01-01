@@ -10,9 +10,8 @@
     <Nullable>enable</Nullable>
     <ApplicationId>app.hibiki.lecteur</ApplicationId>
     <ApplicationTitle>Hibiki</ApplicationTitle>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
-    <Version>1.0.0</Version>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Major), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Minor), 100)), $([System.Version]::Parse('$(Version)').Build)))))</ApplicationVersion>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
     <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     <MonoAndroidResourcePrefix>res</MonoAndroidResourcePrefix>

@@ -8,6 +8,18 @@ Hibiki streams audio from YouTube and wraps it in a fast, animated, native inter
 
 > The app's interface is currently in French only.
 
+## Download
+
+Get the latest version from the [releases page](https://github.com/kirawssss/Hibiki/releases/latest).
+
+- **Windows**: put `Hibiki.exe` in a folder of its own and run it. It needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64). Your library is stored next to it, in `donnees`.
+- **Android**: open `Hibiki.apk` and allow installs from your browser or file manager when Android asks.
+- **iPhone**: `Hibiki.ipa` is unsigned. Install it with AltStore or Sideloadly.
+
+## Updates
+
+Hibiki checks for a new version when it starts. On Windows and Android, it downloads the new version in the background, verifies its SHA-256 checksum, then offers to install it: nothing is installed until you say so. On Windows, the previous version is restored if the new one fails to start. On iPhone, Hibiki only tells you that a new version is out.
+
 ## Features
 
 - **Smooth playback**: crossfade between songs, volume normalization, preloading of the next track, 10-band equalizer
@@ -26,8 +38,6 @@ Hibiki streams audio from YouTube and wraps it in a fast, animated, native inter
 | Windows | Windows 10 (2004) or later, 64-bit | In daily use |
 | Android | Android 7 or later, 64-bit ARM | Tested on an emulator |
 | iPhone | iOS 15 or later | Launches on a simulator; playback not tested yet |
-
-There is no packaged release yet: for now, build Hibiki from source.
 
 ## Building
 
@@ -63,7 +73,7 @@ Requires a Mac. Run the **Hibiki for iOS** workflow from the Actions tab: it pro
 | `UI/` | Windows interface (WPF) |
 | `mobile/Hibiki/` | Phone interface (Avalonia) |
 | `mobile/android/`, `mobile/ios/` | Platform-specific code |
-| `tests/`, `mobile/essai/` | Automated checks |
+| `tests/`, `mobile/essai/`, `outils/essai-maj.py` | Automated checks |
 
 ## Credits
 

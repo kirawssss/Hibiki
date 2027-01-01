@@ -22,7 +22,7 @@ public sealed class Reglages : StackPanel
         Head("Données et stockage"); Switch("Télécharger en Wi-Fi seulement", "L'écoute, elle, marche aussi en données mobiles.", S.WifiOnly, v => { S.WifiOnly = v; Hub.Store.Save(); Hub.Offline.Resume(); }); Switch("Mode hors ligne", "N'utilise que les titres téléchargés.", S.OfflineMode, v => Hub.Offline.SetMode(v)); Slide("Espace pour l'écoute rapide", .25, 5, S.CacheGb, v => $"{v:0.0} Go", v => { S.CacheGb = Math.Round(v * 4) / 4; Hub.Store.Save(); });
         Button($"Vider l'écoute rapide ({Hub.Cache.Size() / 1e6:0} Mo)", () => { Hub.Cache.Trim(0); Shell.It.Say("Espace libéré. Tes téléchargements sont gardés."); });
         Head("Apparence"); Switch("Couleurs de la pochette", "Le fond suit le titre en cours.", S.CoverColors, v => { S.CoverColors = v; Hub.Store.Save(); Shell.It.Recolor(); }); Switch("Animations", "", S.Motion, v => { S.Motion = v; Hub.Store.Save(); });
-        Children.Add(Ui.Text("Hibiki 1.0 pour téléphone", 13, Ui.Ink3).M(20, 26, 20, 4));
+        Children.Add(Ui.Text($"Hibiki {Updater.Current}", 13, Ui.Ink3).M(20, 26, 20, 4));
     }
     void Head(string t) => Children.Add(Blocs.Make(new Head(t)));
     void Button(string t, Action a) => Children.Add(Ui.Pill(t, a).M(18, 8));

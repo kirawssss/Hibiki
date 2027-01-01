@@ -10,9 +10,8 @@
     <GenerateApplicationManifest>true</GenerateApplicationManifest>
     <ApplicationId>app.hibiki.lecteur</ApplicationId>
     <ApplicationTitle>Hibiki</ApplicationTitle>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
-    <Version>1.0.0</Version>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Major), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Minor), 100)), $([System.Version]::Parse('$(Version)').Build)))))</ApplicationVersion>
     <AppIcon>violet</AppIcon>
     <IncludeAllAppIcons>true</IncludeAllAppIcons>
     <!-- Seules les bibliothèques système sont allégées. TrimMode=copy empêche iOS de retrouver AppDelegate : plantage au lancement. -->

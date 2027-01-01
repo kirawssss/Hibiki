@@ -58,6 +58,12 @@ namespace Hibiki
         public virtual string Icon => Icons.Default;
         public virtual Task<bool> SetIcon(string key) => Task.FromResult(false);
         public virtual void Tick() { }
+        /// <summary>Nom du fichier de mise à jour de ce système dans une release.</summary>
+        public virtual string UpdateFile => "Hibiki.apk";
+        /// <summary>Vrai si le système laisse l'appli proposer l'installation elle-même (Android, pas l'iPhone).</summary>
+        public virtual bool CanInstall => false;
+        /// <summary>Demande au système d'installer le fichier. Le système affiche sa propre confirmation. Lève une exception en cas d'échec.</summary>
+        public virtual Task Install(string file) => throw new NotSupportedException();
         /// <summary>À appeler par le système quand la connexion change (n'importe quel fil).</summary>
         public static void NetworkChanged() => Windows.Networking.Connectivity.NetworkInformation.Raise();
         /// <summary>À appeler quand l'appli passe à l'écran ou en arrière-plan (fil de l'interface).</summary>

@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Media;
@@ -42,6 +43,43 @@ sealed class Appareil : Device
     public override bool Online => reseau.GetNetworkCapabilities(reseau.ActiveNetwork)?.HasCapability(NetCapability.Validated) == true;
     public override bool Metered => reseau.IsActiveNetworkMetered;
     public override void Tick() => MainActivity.Ecran?.Window?.DecorView.PerformHapticFeedback(FeedbackConstants.ClockTick);
+
+    public override bool CanInstall => true;
+    public override async Task Install(string file)
+    {
+        var fin = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); string action = app.PackageName + ".MISE_A_JOUR"; var suivi = new SuiviInstallation(fin);
+        var filtre = new IntentFilter(action);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) app.RegisterReceiver(suivi, filtre, ReceiverFlags.NotExported); else app.RegisterReceiver(suivi, filtre);
+        try
+        {
+            var installeur = app.PackageManager!.PackageInstaller; var p = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall); p.SetAppPackageName(app.PackageName);
+            int id = installeur.CreateSession(p); using var session = installeur.OpenSession(id);
+            await Task.Run(() => { using var de = System.IO.File.OpenRead(file); using var vers = session.OpenWrite("hibiki", 0, de.Length); de.CopyTo(vers); session.Fsync(vers); });
+            // Le système complète l'intention avec son état : elle doit rester modifiable, et n'aller que vers Hibiki.
+            var retour = PendingIntent.GetBroadcast(app, id, new Intent(action).SetPackage(app.PackageName), PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(31) ? PendingIntentFlags.Mutable : 0))!;
+            session.Commit(retour.IntentSender); await fin.Task;
+        }
+        finally { app.UnregisterReceiver(suivi); }
+    }
+
+    sealed class SuiviInstallation(TaskCompletionSource fin) : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent)
+        {
+            var etat = (PackageInstallStatus)(intent?.GetIntExtra(PackageInstaller.ExtraStatus, (int)PackageInstallStatus.Failure) ?? 1);
+            if (etat == PackageInstallStatus.PendingUserAction)
+            {
+#pragma warning disable CA1422
+                var demande = (Intent?)intent!.GetParcelableExtra(Intent.ExtraIntent);
+#pragma warning restore CA1422
+                if (demande == null || MainActivity.Ecran is not { } ecran) { fin.TrySetCanceled(); return; }
+                ecran.StartActivity(demande);
+            }
+            else if (etat == PackageInstallStatus.Success) fin.TrySetResult();
+            else if (etat == PackageInstallStatus.FailureAborted) fin.TrySetCanceled();
+            else fin.TrySetException(new InvalidOperationException($"{etat} : {intent?.GetStringExtra(PackageInstaller.ExtraStatusMessage)}"));
+        }
+    }
 
     ComponentName Alias(string cle) => new(app, app.PackageName + ".icone." + cle);
     bool Active(string cle) => app.PackageManager!.GetComponentEnabledSetting(Alias(cle)) switch

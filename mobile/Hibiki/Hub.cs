@@ -27,8 +27,23 @@ public static class Hub
         YtMusic.Blocked = () => Offline.Active; Player.Offline = () => Offline.Active; Player.Usable = t => !Offline.Active || Cache.OnDisk(t.Id);
         Taste = new Taste(Store, id => YtMusic.Radio(id)) { Usable = t => Player.Usable(t), Offline = () => Offline.Active }; Player.Taste = Taste;
         Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += _ => ui.BeginInvoke(Offline.Resume);
-        Device.It.Attach(Player); ui.BeginInvoke(() => { Offline.Start(); _ = Task.Run(Images.TrimDisk); });
+        Device.It.Attach(Player); ui.BeginInvoke(() => { Offline.Start(); _ = Task.Run(Images.TrimDisk); if (!silent) _ = Task.Run(LookForUpdate); });
     }
+
+    /// <summary>Nouvelle version prête à proposer, avec son fichier vérifié (null sur iPhone : on ouvre la page).</summary>
+    public static (Release r, string? file)? Update { get; private set; } public static event Action? UpdateReady;
+    static async Task LookForUpdate()
+    {
+        try
+        {
+            await Task.Delay(5000); var dir = Path.Combine(Store.Dir, "maj"); if (Offline.Active) return; var d = Device.It; var r = await Updater.Look(d.UpdateFile);
+            if (r == null) { if (Directory.Exists(dir)) Directory.Delete(dir, true); return; }
+            string? file = null; if (d.CanInstall) { if (S.WifiOnly && d.Metered) return; file = await Updater.Download(r, dir, d.UpdateFile); } // en données mobiles : au prochain lancement en Wi-Fi
+            Update = (r, file); Dispatcher.Ui.BeginInvoke(() => UpdateReady?.Invoke());
+        }
+        catch (Exception e) { Log.Write("Recherche de mise à jour", e); }
+    }
+    public static void DropUpdate() => Update = null;
 
     /// <summary>L'appli quitte l'écran : le système peut l'arrêter à tout moment, donc on enregistre tout de suite.</summary>
     public static void Flush() { if (!Ready) return; Player.SaveQueue(); Store.Flush(); }
