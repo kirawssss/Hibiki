@@ -1,4 +1,4 @@
-name: Hibiki pour iOS
+name: Hibiki for iOS
 on: workflow_dispatch
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       ID: app.hibiki.lecteur
     steps:
       - uses: actions/checkout@v4
-      - name: Préparer les outils
+      - name: Set up tools
         run: |
           mkdir -p journaux captures
           sudo xcode-select --switch "$DEVELOPER_DIR"
@@ -27,15 +27,15 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.203'
-      - name: Installer la charge de travail iOS
+      - name: Install the iOS workload
         run: |
           dotnet --version
           dotnet workload install ios --version 10.0.203.1 2>&1 | tee journaux/installation.log
           python3 icones.py
-      - name: Compiler pour le simulateur
+      - name: Build for the simulator
         run: |
           dotnet build Hibiki.iOS.csproj -c Release -r iossimulator-arm64 2>&1 | tee journaux/simulateur.log
-      - name: Vérifier le lancement sur iPhone
+      - name: Check that the app launches
         run: |
           xcrun simctl list devices available -j > journaux/appareils.json
           sim=$(python3 - <<'PY'
@@ -64,7 +64,7 @@ jobs:
             xcrun simctl io "$sim" screenshot "captures/iphone-$delai.png"
             kill -0 "$pid" || { echo "Hibiki s'est arrêté"; exit 1; }
           done
-      - name: Compiler et emballer sans signature
+      - name: Build the unsigned IPA
         run: |
           dotnet build Hibiki.iOS.csproj -c Release -r ios-arm64 \
             -p:EnableCodeSigning=false -p:CodesignRequireProvisioningProfile=false \
@@ -88,11 +88,11 @@ jobs:
           unzip -tq Hibiki.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Hibiki-ipa-non-signee
+          name: Hibiki-unsigned-ipa
           path: mobile/ios/Hibiki.ipa
           compression-level: 0
           if-no-files-found: error
-      - name: Récupérer les diagnostics
+      - name: Collect diagnostics
         if: always() && env.SIM != ''
         run: |
           xcrun simctl spawn "$SIM" log show --last 3m --style compact --predicate 'process CONTAINS "Hibiki" OR eventMessage CONTAINS "app.hibiki.lecteur"' > journaux/ios.log || true
