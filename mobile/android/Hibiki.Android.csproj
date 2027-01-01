@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <!-- Téléphones actuels ; ajouter android-arm pour les très anciens (avant 2016 environ). -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(Emulateur)' == '1'">android-x64</RuntimeIdentifiers>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hibiki</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ApplicationId>app.hibiki.lecteur</ApplicationId>
+    <ApplicationTitle>Hibiki</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Version>1.0.0</Version>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    <MonoAndroidResourcePrefix>res</MonoAndroidResourcePrefix>
+    <!-- Seules les bibliothèques système sont allégées ; tout est précompilé pour un démarrage rapide. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <!-- Clé personnelle, hors du dépôt : la même est nécessaire pour toutes les mises à jour. -->
+  <PropertyGroup Condition="Exists('../signature/hibiki.keystore')">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(MSBuildProjectDirectory)/../signature/hibiki.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>hibiki</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>file:$(MSBuildProjectDirectory)/../signature/motdepasse.txt</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>file:$(MSBuildProjectDirectory)/../signature/motdepasse.txt</AndroidSigningKeyPass>
+  </PropertyGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Hibiki.Commun;Hibiki.Android;Concentus;YoutubeExplode;Avalonia.Base;Avalonia.Controls;Avalonia.Themes.Fluent;Avalonia.Android;Avalonia.Skia" RootMode="All" />
+    <ProjectReference Include="../Hibiki/Hibiki.Commun.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
+    <PackageReference Include="Avalonia.Android" Version="12.2.2" />
+  </ItemGroup>
+</Project>

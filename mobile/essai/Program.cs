@@ -1,0 +1,48 @@
+// Parcours de l'appli mobile sur PC, sans écran ni son : captures et vérifications. essai.exe DOSSIER
+using System; using System.Diagnostics; using System.IO; using System.Linq; using System.Threading; using System.Threading.Tasks;
+using Avalonia; using Avalonia.Controls; using Avalonia.Headless; using Avalonia.Input; using Avalonia.Threading; using Avalonia.VisualTree;
+using Hibiki; using Hibiki.Core; using Hibiki.UI;
+
+var dir = Path.GetFullPath(args[0]); int bad = 0; void Ok(string n, bool c) { if (!c) bad++; Console.WriteLine((c ? "ok    " : "ECHEC ") + n); }
+var ses = HeadlessUnitTestSession.StartNew(typeof(Boot));
+await ses.Dispatch(async () =>
+{
+    Device.It = new Faux(); Hub.Start(Path.Combine(dir, "donnees")); var sh = new Shell(); var w = new Window { Width = 412, Height = 892, Content = sh }; w.Show();
+    async Task Wait(double s) { var c = Stopwatch.StartNew(); while (c.Elapsed.TotalSeconds < s) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(12); } }
+    async Task<bool> Until(Func<bool> f, double s) { var c = Stopwatch.StartNew(); while (!f()) { if (c.Elapsed.TotalSeconds > s) return false; AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(12); } return true; }
+    async Task Shot(string n) { await Wait(.7); w.CaptureRenderedFrame()?.Save(Path.Combine(dir, n + ".png")); }
+    Control? Named(string n) => sh.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(c) == n).LastOrDefault();
+    Point Mid(Control c) => c.TranslatePoint(new(c.Bounds.Width / 2, c.Bounds.Height / 2), w) ?? default;
+    async Task Tap(string n) { if (Named(n) is not { } c) { Ok("toucher « " + n + " » : introuvable", false); return; } var p = Mid(c); w.MouseDown(p, MouseButton.Left); await Wait(.05); w.MouseUp(p, MouseButton.Left); await Wait(.35); }
+    async Task Drag(Point a, Point b) { w.MouseDown(a, MouseButton.Left); for (int i = 1; i <= 10; i++) { w.MouseMove(a + (b - a) * (i / 10.0)); await Wait(.015); } w.MouseUp(b, MouseButton.Left); await Wait(.5); }
+    var p = Hub.Player;
+    try
+    {
+        await Wait(5); await Shot("01-accueil");
+        await Tap("Recherche"); await Shot("02-recherche"); sh.Query("daft punk"); await Until(() => sh.GetVisualDescendants().OfType<RowView>().Any(), 12); await Wait(3); await Shot("03-resultats"); Ok("recherche", sh.GetVisualDescendants().OfType<RowView>().Count() > 3);
+        var row = sh.GetVisualDescendants().OfType<RowView>().First(); var at = Mid(row) - new Point(80, 0); w.MouseDown(at, MouseButton.Left); await Wait(.05); w.MouseUp(at, MouseButton.Left); Ok("toucher un titre lance la lecture", await Until(() => !p.Loading && p.Position > .3, 25)); await Shot("04-mini");
+        sh.Full.Open(); await Wait(1.2); await Until(() => Hub.Engine.Current?.Analysis != null, 20); await Shot("05-lecture"); Ok("lecture en grand", sh.Full.IsOpen);
+        await Tap("Paroles"); await Wait(2.5); p.Seek(70); await Wait(2); await Shot("06-paroles"); await Tap("File d'attente"); await Until(() => p.Queue.Count > 4, 15); await Shot("07-file"); int n = p.Queue.Count; var second = p.Queue[p.Index + 2].Id; if (n > p.Index + 3) { p.Move(p.Index + 2, p.Index + 1); Ok("déplacer dans la file", p.Queue[p.Index + 1].Id == second); }
+        await Tap("File d'attente"); var was = p.Current; await Drag(new(330, 260), new(90, 265)); Ok("glisser la pochette change de titre", await Until(() => p.Current != was, 3)); await Drag(new(200, 200), new(205, 560)); Ok("glisser vers le bas ferme la lecture", !sh.Full.IsOpen); await Wait(.4);
+        var mini = Mid(sh.Mini) + new Point(-40, 8); await Drag(mini, mini - new Point(0, 190)); Ok("glisser le mini-lecteur vers le haut l'ouvre", sh.Full.IsOpen); Ok("retour ferme la lecture", sh.Back() && !sh.Full.IsOpen); await Wait(.4);
+        Sheets.Track(p.Current!); await Shot("08-options"); sh.Sheet.Close(); await Wait(.4); await Tap("Pour toi"); await Wait(4); await Shot("09-pour-toi");
+        var l = new Playlist { Name = "Soirée", Tracks = Hub.Taste.M.Mix.Take(6).Select(t => t.Mine()).ToList() }; Hub.Store.M.Playlists.Add(l); Hub.Store.Save(true); await Tap("Bibliothèque"); await Shot("10-bibliotheque"); sh.GoList(l); await Wait(.6); await Shot("11-playlist");
+        sh.OpenCard(new Card { Kind = CardKind.Album, Id = "MPREb_K8qWMWVqXGi", Title = "Random Access Memories" }); await Wait(3.5); await Shot("12-album"); sh.Back(); sh.Back();
+        sh.GoSettings(); await Shot("13-reglages"); sh.GoIcons(); await Shot("14-icones"); await Tap("Icône Rouge"); Ok("choisir l'icône rouge", Device.It.Icon == "rouge"); await Shot("15-icone-rouge"); sh.Back(); sh.Back(); Sheets.NewList(); await Shot("16-ajouter"); sh.Sheet.Close();
+        Hub.Offline.SetMode(true); await Wait(.5); await Tap("Accueil"); await Shot("17-hors-ligne"); Hub.Offline.SetMode(false);
+        w.Width = 892; w.Height = 412; await Wait(.5); sh.Full.Open(); await Wait(.6); await Shot("18-paysage"); sh.Full.Close(); await Wait(.4); w.Width = 360; w.Height = 640; await Wait(.5); sh.Full.Open(); await Wait(.5); await Shot("19-petit");
+    }
+    catch (Exception e) { Ok(e.ToString(), false); }
+    Hub.Flush(); w.Close(); return 0;
+}, CancellationToken.None);
+Console.WriteLine(bad == 0 ? "TOUT EST BON" : bad + " ECHEC(S)"); Environment.Exit(bad);
+
+static class Boot { public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<Appli>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }); }
+
+/// <summary>Faux téléphone : consomme le son en temps réel sans le jouer.</summary>
+sealed class Faux : Device
+{
+    string _icon = Icons.Default; public override string Icon => _icon; public override Task<bool> SetIcon(string key) { _icon = key; return Task.FromResult(true); }
+    public override IDisposable OpenSound(Hibiki.Audio.Engine e) => new Sortie(e);
+    sealed class Sortie : IDisposable { bool _stop; public Sortie(Hibiki.Audio.Engine e) => new Thread(() => { var b = new float[960]; var c = Stopwatch.StartNew(); long n = 0; while (!_stop) { while (n < c.ElapsedMilliseconds / 10) { e.Mix(b); n++; } Thread.Sleep(4); } }) { IsBackground = true }.Start(); public void Dispose() => _stop = true; }
+}

@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Hibiki</RootNamespace>
+    <AssemblyName>Hibiki</AssemblyName>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateApplicationManifest>true</GenerateApplicationManifest>
+    <ApplicationId>app.hibiki.lecteur</ApplicationId>
+    <ApplicationTitle>Hibiki</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Version>1.0.0</Version>
+    <AppIcon>violet</AppIcon>
+    <IncludeAllAppIcons>true</IncludeAllAppIcons>
+    <!-- Conserver les types lus par réflexion et compiler la sortie audio en AOT. -->
+    <TrimMode>copy</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <MtouchInterpreter>all,-Hibiki,-Hibiki.Commun,-Concentus</MtouchInterpreter>
+  </PropertyGroup>
+  <ItemGroup>
+    <AlternateAppIcon Include="nuit;noir;blanc;rouge;rose;orange;or;vert;bleu" />
+    <ProjectReference Include="../Hibiki/Hibiki.Commun.csproj" />
+    <PackageReference Include="Avalonia.iOS" Version="12.2.2" />
+  </ItemGroup>
+</Project>

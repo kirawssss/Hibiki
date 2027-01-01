@@ -1,0 +1,84 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.hibiki.lecteur">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application android:label="Hibiki" android:icon="@mipmap/violet" android:allowBackup="false" android:theme="@style/Theme.AppCompat.NoActionBar">
+    <activity android:name="app.hibiki.lecteur.MainActivity" android:exported="false"
+        android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|layoutDirection|locale" />
+    <activity-alias android:name=".icone.violet" android:targetActivity=".MainActivity"
+        android:enabled="true" android:exported="true" android:icon="@mipmap/violet">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.nuit" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/nuit">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.noir" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/noir">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.blanc" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/blanc">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.rouge" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/rouge">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.rose" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/rose">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.orange" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/orange">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.or" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/or">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.vert" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/vert">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".icone.bleu" android:targetActivity=".MainActivity"
+        android:enabled="false" android:exported="true" android:icon="@mipmap/bleu">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity-alias>
+  </application>
+</manifest>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><LangVersion>latest</LangVersion><ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Hibiki</RootNamespace><AssemblyName>Hibiki.Commun</AssemblyName><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Version>1.0.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Core\*.cs" Exclude="..\..\Core\MediaKeys.cs" LinkBase="Core" />
+    <Compile Include="..\..\Audio\*.cs" Exclude="..\..\Audio\Engine.Windows.cs" LinkBase="Audio" />
+    <AvaloniaResource Include="Assets\**" />
+    <PackageReference Include="Avalonia" Version="12.2.2" /><PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" /><PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" /><PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="YoutubeExplode" Version="6.6.5" /><PackageReference Include="Concentus" Version="2.2.2" />
+  </ItemGroup>
+</Project>

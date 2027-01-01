@@ -1,0 +1,68 @@
+<Window x:Class="Hibiki.UI.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Hibiki.UI"
+        Title="Hibiki" Width="1320" Height="860" MinWidth="980" MinHeight="640" WindowStartupLocation="CenterScreen" Background="#07040F" Icon="/res/icone.png"
+        FontFamily="{StaticResource Font}" Foreground="{StaticResource Ink}" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale">
+  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="56" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
+  <Grid x:Name="Root" Background="#07040F">
+    <Grid x:Name="Backdrop" IsHitTestVisible="False" ClipToBounds="True"/>
+    <ui:GraphView x:Name="Graph"/>
+    <Canvas IsHitTestVisible="False" ClipToBounds="True"><Ellipse x:Name="Spot" Width="900" Height="900" Opacity="0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#26C4B5FD"/><GradientStop Color="#0CC4B5FD" Offset=".4"/><GradientStop Color="#00C4B5FD" Offset=".9"/></RadialGradientBrush></Ellipse.Fill><Ellipse.RenderTransform><TranslateTransform x:Name="SpotAt"/></Ellipse.RenderTransform></Ellipse></Canvas>
+
+    <Grid x:Name="Shell">
+      <Grid.RowDefinitions><RowDefinition Height="56"/><RowDefinition/><RowDefinition Height="116"/></Grid.RowDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition/><ColumnDefinition x:Name="SideCol" Width="0"/></Grid.ColumnDefinitions>
+
+      <StackPanel Orientation="Horizontal" Margin="24,0,0,0" VerticalAlignment="Center">
+        <Image Source="/res/icone.png" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock Text="Hibiki" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="17" FontWeight="SemiBold" Margin="11,0,8,1" VerticalAlignment="Center"/>
+        <TextBlock Text="響" Foreground="{StaticResource Ink3}" FontSize="13" VerticalAlignment="Center"/>
+      </StackPanel>
+
+      <Grid Grid.Column="1" Grid.ColumnSpan="2" Margin="14,0,10,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MaxWidth="480"/><ColumnDefinition Width="*"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
+        <Button x:Name="BackBtn" Style="{StaticResource IconBtn}" Content="&#xE76B;" Width="36" Height="36" FontSize="13" Margin="0,0,10,0" ToolTip="Retour" AutomationProperties.Name="Retour" IsEnabled="False" WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <Border x:Name="SearchBox" Grid.Column="1" Height="42" CornerRadius="16" Background="{StaticResource Glass}" BorderThickness="1" BorderBrush="{StaticResource Line}" WindowChrome.IsHitTestVisibleInChrome="True" Cursor="IBeam">
+          <Grid Margin="15,0,6,0"><Grid.ColumnDefinitions><ColumnDefinition Width="27"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Ink2}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SearchHint" Grid.Column="1" Text="Titre, artiste, album ou lien" Foreground="{StaticResource Ink2}" VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+            <TextBox x:Name="SearchText" Grid.Column="1" Style="{StaticResource Input}" MaxLength="300" AutomationProperties.Name="Rechercher"/>
+            <Button x:Name="SearchClear" Grid.Column="2" Style="{StaticResource IconBtn}" Content="&#xE711;" Width="28" Height="28" FontSize="10" Visibility="Collapsed" ToolTip="Effacer" AutomationProperties.Name="Effacer"/>
+          </Grid></Border>
+        <Button x:Name="OffPill" Grid.Column="2" Style="{StaticResource PillBtn}" Height="34" FontSize="13" Padding="14,0" HorizontalAlignment="Left" Margin="12,0,0,0" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True"/>
+      </Grid>
+
+      <Border Grid.Row="1" Style="{StaticResource Panel}" CornerRadius="22" Margin="12,0,0,0">
+        <Grid x:Name="SideGrid" Margin="11,12,11,10"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Border x:Name="Blob" Grid.RowSpan="4" Height="42" VerticalAlignment="Top" CornerRadius="15" BorderThickness="1" BorderBrush="#34FFFFFF" Background="{DynamicResource AccentBlob}" Opacity="0" IsHitTestVisible="False"><Border.RenderTransform><TranslateTransform x:Name="BlobAt"/></Border.RenderTransform><Border CornerRadius="14"><Border.Background><RadialGradientBrush Center=".3,0" GradientOrigin=".3,0" RadiusX=".6" RadiusY="1"><GradientStop Color="#50FFFFFF"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Border.Background></Border></Border>
+          <StackPanel x:Name="Nav"/>
+          <Grid Grid.Row="1" Margin="14,16,0,6"><TextBlock Text="Ta bibliothèque" Foreground="{StaticResource Ink2}" FontSize="13" VerticalAlignment="Center"/>
+            <Button x:Name="AddList" Style="{StaticResource IconBtn}" Content="&#xE710;" Width="30" Height="30" FontSize="12" HorizontalAlignment="Right" ToolTip="Créer ou importer une playlist" AutomationProperties.Name="Créer ou importer une playlist"/></Grid>
+          <ScrollViewer x:Name="ListsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="Lists"/></ScrollViewer>
+          <StackPanel x:Name="NavBottom" Grid.Row="3" Margin="0,6,0,0"/>
+        </Grid></Border>
+
+      <Grid x:Name="Host" Grid.Row="1" Grid.Column="1" Margin="12,0,4,0" ClipToBounds="True"/>
+      <Border x:Name="Side" Grid.Row="1" Grid.Column="2" Style="{StaticResource Panel}" CornerRadius="22" Margin="4,0,12,0" ClipToBounds="True" Visibility="Collapsed"/>
+    </Grid>
+
+    <Grid x:Name="Full" Visibility="Collapsed" Margin="0,0,0,116"/>
+    <StackPanel x:Name="WinBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,10,0" WindowChrome.IsHitTestVisibleInChrome="True"/>
+
+    <Border x:Name="Bar" Style="{StaticResource Panel}" CornerRadius="24" VerticalAlignment="Bottom" Height="92" Margin="12">
+      <Grid Margin="13,0,18,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.9*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+        <Grid HorizontalAlignment="Left"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button x:Name="ArtBtn" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" ToolTip="Ouvrir l'écran de lecture" AutomationProperties.Name="Ouvrir l'écran de lecture"><Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
+            <Border x:Name="Art" Width="64" Height="64" CornerRadius="15" ui:Images.Px="120" Background="#14FFFFFF" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin=".5,.5"/></Button>
+          <StackPanel x:Name="Info" Grid.Column="1" Margin="14,0,6,1" VerticalAlignment="Center"><TextBlock x:Name="BarTitle" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><Button x:Name="BarArtist" Style="{StaticResource LinkBtn}" FontSize="13" Margin="0,3,0,0"/></StackPanel>
+          <Button x:Name="LikeBtn" Grid.Column="2" Style="{StaticResource IconBtn}" Width="36" Height="36" FontSize="16"/></Grid>
+        <Grid Grid.Column="1" Margin="12,0"><Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="32"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>
+          <StackPanel x:Name="Ctl" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
+          <TextBlock x:Name="PosText" Grid.Row="1" Foreground="{StaticResource Ink2}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" Typography.NumeralAlignment="Tabular"/>
+          <ui:WaveBar x:Name="Wave" Grid.Row="1" Grid.Column="1" Height="26" Accent="{DynamicResource AccentGrad}"/>
+          <TextBlock x:Name="DurText" Grid.Row="1" Grid.Column="2" Foreground="{StaticResource Ink2}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" Typography.NumeralAlignment="Tabular"/></Grid>
+        <StackPanel x:Name="RightCtl" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+      </Grid></Border>
+
+    <Border x:Name="Toast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,128" Background="{StaticResource Solid}" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="22" Padding="20,8,10,8" Opacity="0" IsHitTestVisible="False"><StackPanel Orientation="Horizontal"><TextBlock x:Name="ToastText" MaxWidth="520" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,10,4"/><Button x:Name="ToastBtn" Style="{StaticResource PillBtn}" Height="30" FontSize="13" Padding="14,0" Visibility="Collapsed"/></StackPanel></Border>
+    <Grid x:Name="Modal" Visibility="Collapsed" Background="#A007040F"/>
+  </Grid>
+</Window>

@@ -1,0 +1,375 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
+using System.Windows.Threading;
+using Hibiki.Audio;
+
+namespace Hibiki.Core;
+
+/// <summary>File d'attente et enchaînements. Tout se passe sur le fil de l'interface.</summary>
+public sealed class Player
+{
+    readonly Dispatcher _ui; readonly Random _rng = new();
+    public Store Store { get; } public StreamCache Cache { get; } public Engine Engine { get; }
+    public List<Track> Queue { get; } = new();
+    public int Index { get; private set; } = -1;
+    public Track? Current => Index >= 0 && Index < Queue.Count ? Queue[Index] : null;
+    public bool Loading { get; private set; }
+    public bool WantPlay { get; private set; }
+    public double TransitionSeconds { get; private set; }
+
+    public event Action? TrackChanged, StateChanged, QueueChanged;
+    public event Action<string>? Notice;
+
+    /// <summary>Faux pour les titres non téléchargés quand on est hors ligne.</summary>
+    public Func<Track, bool> Usable { get; set; } = _ => true;
+    public Func<bool> Offline { get; set; } = () => false;
+
+    public Taste? Taste { get; set; }
+
+    List<Track>? _order;
+    int _ver, _nextVer, _pending, _fails; double _resumeAt;
+    Settings S => Store.Settings;
+
+    public Player(Store store, StreamCache cache, Engine engine, Dispatcher ui)
+    {
+        Store = store; Cache = cache; Engine = engine; _ui = ui;
+        Apply();
+        cache.InUse = id => engine.Uses(id) || Current?.Id == id;
+        _ear = new(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => Listen(), ui);
+        engine.Advanced += tag => ui.BeginInvoke(() => OnAdvanced(tag as Track));
+        engine.Ended += () => ui.BeginInvoke(OnEnded);
+        engine.DeviceError += m => ui.BeginInvoke(() => { WantPlay = false; Notice?.Invoke(m); StateChanged?.Invoke(); });
+        Queue.AddRange(store.M.Queue);
+        if (store.M.QueueIndex >= 0 && store.M.QueueIndex < Queue.Count) { Index = store.M.QueueIndex; _resumeAt = store.M.Position; }
+    }
+
+    public void Apply()
+    {
+        bool fadeChanged = Engine.Crossfade != S.Crossfade;
+        Engine.Crossfade = S.Crossfade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq);
+        if (fadeChanged && Engine.Loaded) PrepareNext();
+    }
+
+    /// <summary>Change à chaque lecture demandée : une page lente à charger ne remplace pas un choix plus récent.</summary>
+    public int Asked { get; set; }
+
+    public double Position => Loading ? _resumeAt : Engine.Loaded ? Engine.Position : _resumeAt;
+    public double Duration => !Loading && Engine.Loaded && Engine.Duration > 0 ? Engine.Duration : Current?.Seconds ?? 0;
+
+    // ---- ce qui a vraiment été entendu ----
+
+    readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); int _intent;
+    readonly DispatcherTimer _ear; Track? _on; double _heard, _length, _lastPos; Leave _how = Leave.Other;
+    void Listen()
+    {
+        double passed = _clock.Elapsed.TotalSeconds; _clock.Restart(); if (_on == null || Loading || !WantPlay || !Engine.Loaded) { _lastPos = -1; return; }
+        double p = Engine.Position, step = p - _lastPos; if (Engine.Duration > 0) _length = Engine.Duration;
+        // Un saut dans le titre n'est pas de l'écoute.
+        if (_lastPos >= 0 && step > 0 && step < passed + .6) _heard += step; _lastPos = p;
+    }
+
+    /// <summary>Le titre en cours s'arrête : on retient ce qui en a été écouté, une seule fois.</summary>
+    public void Close(Leave how)
+    {
+        var t = _on; _on = null; if (t == null) return; double h = _heard, l = _length > 0 ? _length : t.Seconds;
+        if (l > 0 && (h >= 30 || h / l >= .5)) Store.Counted(t); Taste?.Heard(t, h, l, how);
+    }
+    void Open(Track t) { _on = t; _heard = 0; _length = 0; _lastPos = -1; }
+
+    // ---- lecture ----
+
+    public void Play(IReadOnlyList<Track> list, int index, bool? shuffle = null)
+    {
+        if (list.Count == 0) return; Asked++;
+        if (Offline())
+        {
+            if (index >= 0 && !Usable(list[index])) { if (index > 0 || list.Count == 1) { Notice?.Invoke("Ce titre n'est pas téléchargé"); return; } index = 0; }
+            var pick = index >= 0 ? list[index] : null; list = list.Where(Usable).ToList();
+            if (list.Count == 0) { Notice?.Invoke("Aucun titre de cette liste n'est téléchargé"); return; }
+            if (pick != null) index = Math.Max(0, list.ToList().IndexOf(pick));
+        }
+        if (shuffle != null) S.Shuffle = shuffle.Value;
+        var start = index >= 0 ? list[index] : S.Shuffle ? list[_rng.Next(list.Count)] : list[0];
+        var copy = list.ToList();
+        Queue.Clear(); Queue.AddRange(copy); _order = null; _pending = 0;
+        Index = index >= 0 ? index : copy.IndexOf(start);
+        if (S.Shuffle) Mix();
+        QueueChanged?.Invoke();
+        _fails = 0; WantPlay = true;
+        _ = Load(0, 0.35);
+    }
+
+    public async void PlayRadio(Track t)
+    {
+        _more = 15; Play(new[] { t }, 0); _more = 6;
+        int asked = Asked; if (Queue.Count == 1) await Extend(15);
+        if (asked == Asked && !Loading) PrepareNext();
+    }
+
+    public void JumpTo(int i)
+    {
+        if (i < 0 || i >= Queue.Count) return;
+        if (!Usable(Queue[i])) { Notice?.Invoke("Ce titre n'est pas téléchargé"); return; }
+        Asked++; Index = i; _pending = 0; _fails = 0; WantPlay = true;
+        _ = Load(0, 0.35);
+    }
+
+    public void Toggle()
+    {
+        if (Current == null) return;
+        WantPlay = !WantPlay; _intent++; Listen();
+        if (!Loading)
+        {
+            if (!Engine.Loaded) { _ = Load(_resumeAt, 0); return; }
+            if (WantPlay && (Engine.AtEnd || (Engine.Duration > 0 && Engine.Position >= Engine.Duration - 0.05))) { _ = Engine.Seek(0); Engine.Resume(); if (_on == null) Started(Current); PrepareNext(); }
+            else if (WantPlay) Engine.Resume(); else Engine.Pause();
+        }
+        StateChanged?.Invoke();
+        SaveQueue();
+    }
+    public void Pause() { if (WantPlay) Toggle(); }
+    public void Resume() { if (!WantPlay) Toggle(); }
+
+    /// <summary>Passer le titre, à la demande de l'utilisateur.</summary>
+    public void Next() { Asked++; _ = Advance(Leave.Skipped); }
+
+    async Task Advance(Leave how)
+    {
+        int v = _ver, want = _intent;
+        if (Following() < 0 && S.Repeat != 1 && S.Autoplay) { await Extend(); if (v != _ver || want != _intent) return; }
+        int to = Following(); if (to < 0) return;
+        _how = how;
+        Index = to;
+        if (_pending > 0) _pending--;
+        if (how == Leave.Skipped) WantPlay = true; // un enchaînement automatique respecte la pause
+        _ = Load(0, 0.35);
+    }
+
+    /// <summary>Le prochain titre lisible, en sautant ceux qui manquent hors ligne.</summary>
+    int Following()
+    {
+        int i = Queue.FindIndex(Math.Min(Queue.Count, Index + 1), t => Usable(t));
+        return i >= 0 ? i : S.Repeat == 1 ? Queue.FindIndex(t => Usable(t)) : -1;
+    }
+
+    public void Previous()
+    {
+        if (Current == null) return;
+        int to = Queue.FindLastIndex(Math.Max(0, Index - 1), t => Usable(t));
+        if ((!Loading && Position > 3) || Index == 0 || to < 0) { Seek(0); return; }
+        Asked++; Index = to; WantPlay = true;
+        _ = Load(0, 0.35);
+    }
+
+    public void Seek(double s)
+    {
+        if (Loading) return;
+        if (!Engine.Loaded) { _resumeAt = s; StateChanged?.Invoke(); return; }
+        _ = Seeking(s);
+    }
+    async Task Seeking(double s)
+    {
+        Listen(); _lastPos = -1;
+        // Le saut remplace la platine courante : il faut reposer la suivante.
+        if (await Engine.Seek(Math.Clamp(s, 0, Math.Max(0, Engine.Duration - 0.3)))) await _ui.InvokeAsync(() => { _lastPos = -1; PrepareNext(); StateChanged?.Invoke(); });
+    }
+
+    async Task Load(double at, double fade)
+    {
+        int v = ++_ver; _nextVer++;
+        Listen(); Close(_how); _how = Leave.Other;
+        var t = Current; if (t == null) return;
+        Loading = true; _resumeAt = at; TransitionSeconds = fade;
+        Engine.SetNext(null, null);
+        TrackChanged?.Invoke(); StateChanged?.Invoke();
+        try
+        {
+            var open = Cache.Open(t);
+            if (Queue.Count - Index <= 2 && S.Autoplay && S.Repeat == 0) _ = Extend(_more); // la suite se prépare pendant que le titre charge
+            if (await Task.WhenAny(open, Task.Delay(300)) != open && v == _ver) Engine.Stop();
+            var d = await open;
+            if (v != _ver) return;
+            if (!await Engine.Play(d, at, fade, false) || v != _ver) return;
+            Loading = false; _fails = 0;
+            if (WantPlay) Engine.Resume(); else Engine.Pause();
+            Started(t);
+            StateChanged?.Invoke();
+            PrepareNext();
+        }
+        catch (Exception e)
+        {
+            if (v != _ver) return;
+            Log.Write("Lecture de " + t.Id, e);
+            Loading = false; Engine.Stop();
+            if (e is HttpRequestException or OperationCanceledException || ++_fails > 3)
+            {
+                WantPlay = false; _resumeAt = at; _fails = 0;
+                Notice?.Invoke("Impossible de lire ce titre. Vérifie ta connexion internet.");
+                StateChanged?.Invoke();
+                return;
+            }
+            Notice?.Invoke($"« {t.Title} » n'est pas disponible");
+            await Advance(Leave.Other);
+            if (v == _ver) { WantPlay = false; StateChanged?.Invoke(); } // rien d'autre à lire
+        }
+    }
+
+    void Started(Track t) { Open(t); Store.Played(t); SaveQueue(); }
+
+    void OnAdvanced(Track? t)
+    {
+        if (Loading || t == null || Engine.Current?.Id != t.Id) return; // avis en retard : un autre titre joue déjà
+        int i = Index + 1 < Queue.Count && ReferenceEquals(Queue[Index + 1], t) ? Index + 1 : Queue.FindIndex(x => ReferenceEquals(x, t));
+        if (i < 0) return;
+        if (i != Index && _pending > 0) _pending--;
+        Close(Leave.Ended); Index = i; TransitionSeconds = Math.Max(0.5, S.Crossfade);
+        Started(t);
+        TrackChanged?.Invoke(); StateChanged?.Invoke();
+        PrepareNext();
+    }
+
+    async void OnEnded()
+    {
+        if (Loading || !Engine.AtEnd) return;
+        Listen(); Close(Engine.Current?.Error == null ? Leave.Ended : Leave.Other);
+        if (StopAfterTrack) { SetSleep(0); WantPlay = false; Engine.Pause(); StateChanged?.Invoke(); return; }
+        if (S.Repeat == 2) { _ = Load(0, 0); return; }
+        if (Index + 1 < Queue.Count || S.Repeat == 1 || S.Autoplay) { int v = _ver, want = _intent; await Advance(Leave.Ended); if (v != _ver || want != _intent || Loading) return; }
+        WantPlay = false; Engine.Pause(); StateChanged?.Invoke();
+    }
+
+    // ---- préparation du suivant ----
+
+    int NextIndex() => S.Repeat == 2 ? Index : Following();
+
+    public async void PrepareNext()
+    {
+        int v = ++_nextVer;
+        Engine.SetNext(null, null);
+        if (StopAfterTrack) return;
+        for (int guard = 0; guard < 5; guard++)
+        {
+            if (Queue.Count - Index <= 2 && S.Autoplay && S.Repeat == 0) { await Extend(); if (v != _nextVer) return; }
+            int i = NextIndex();
+            if (i < 0) return;
+            var t = Queue[i];
+            try
+            {
+                var d = await Cache.Open(t);
+                // L'analyse (volume, silences) rend l'enchaînement propre ; on l'attend un peu.
+                for (int k = 0; k < 80 && d.Analysis == null && v == _nextVer; k++) await Task.Delay(100);
+                if (v != _nextVer) return;
+                Engine.SetNext(d, t);
+                if (i + 1 < Queue.Count) Cache.Hint(Queue[i + 1]);
+                return;
+            }
+            catch (Exception e)
+            {
+                if (v != _nextVer) return;
+                Log.Write("Préparation de " + t.Id, e);
+                if (e is HttpRequestException or OperationCanceledException || i == Index) return;
+                Queue.Remove(t); _order?.Remove(t); QueueChanged?.Invoke();
+            }
+        }
+    }
+
+    Task? _extending; int _more = 6;
+    Track? _extendSeed;
+    Task Extend(int count = 6)
+    {
+        var seed = Queue.Count > 0 ? Queue[^1] : null;
+        if (_extending is { IsCompleted: false } && ReferenceEquals(seed, _extendSeed)) return _extending;
+        _extendSeed = seed; return _extending = ExtendCore(count);
+    }
+    async Task ExtendCore(int count)
+    {
+        if (Queue.Count == 0 || Taste == null) return;
+        var seed = Queue[^1];
+        try
+        {
+            var more = await Taste.Continue(Queue.ToList(), count);
+            // La file a pu changer pendant la requête.
+            if (Queue.Count == 0 || !ReferenceEquals(Queue[^1], seed)) return;
+            Queue.AddRange(more); _order?.AddRange(more);
+            QueueChanged?.Invoke(); SaveQueue();
+        }
+        catch (Exception e) { Log.Write("Radio", e); }
+    }
+
+    // ---- minuterie ----
+
+    DispatcherTimer? _sleep; public DateTime? SleepAt { get; private set; } public bool StopAfterTrack { get; private set; }
+
+    /// <param name="minutes">0 = annuler, -1 = à la fin du titre.</param>
+    public void SetSleep(double minutes)
+    {
+        bool had = StopAfterTrack; _sleep?.Stop(); _sleep = null; SleepAt = null; StopAfterTrack = minutes < 0;
+        if (minutes > 0)
+        {
+            SleepAt = DateTime.Now.AddMinutes(minutes); _sleep = new(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromMinutes(minutes) };
+            _sleep.Tick += (_, _) => { SetSleep(0); if (!WantPlay) return; WantPlay = false; _intent++; Engine.Pause(8); StateChanged?.Invoke(); SaveQueue(); }; _sleep.Start();
+        }
+        if (had != StopAfterTrack && Engine.Loaded && !Loading) PrepareNext();
+        StateChanged?.Invoke();
+    }
+
+    // ---- file d'attente ----
+
+    public void PlayNext(Track t) { if (Current == null) { Play(new[] { t }, 0); return; } Insert(Index + 1, t); _pending++; Notice?.Invoke("À suivre : " + t.Title); }
+    public void Enqueue(Track t) { if (Current == null) { Play(new[] { t }, 0); return; } Insert(Math.Min(Queue.Count, Index + 1 + _pending), t); _pending++; Notice?.Invoke("Ajouté à la file"); }
+
+    void Insert(int i, Track t)
+    {
+        t = Clone(t); // une entrée de file distincte, même si le titre y figure déjà
+        Queue.Insert(i, t); _order?.Add(t);
+        Edited();
+    }
+    static Track Clone(Track t) => new() { Id = t.Id, Title = t.Title, Artist = t.Artist, ArtistId = t.ArtistId, Album = t.Album, AlbumId = t.AlbumId, Thumb = t.Thumb, Seconds = t.Seconds };
+
+    public void Remove(int i)
+    {
+        if (i <= Index || i >= Queue.Count) return;
+        if (i <= Index + _pending) _pending--;
+        _order?.Remove(Queue[i]); Queue.RemoveAt(i);
+        Edited();
+    }
+
+    public void Move(int from, int to)
+    {
+        if (from <= Index || to <= Index || from >= Queue.Count || to >= Queue.Count || from == to) return;
+        var t = Queue[from]; Queue.RemoveAt(from); Queue.Insert(to, t);
+        Edited();
+    }
+
+    void Edited() { QueueChanged?.Invoke(); SaveQueue(); PrepareNext(); }
+
+    void Mix()
+    {
+        _order = Queue.ToList();
+        var cur = Current; var rest = Queue.Where((_, i) => i != Index).ToList();
+        for (int i = rest.Count - 1; i > 0; i--) { int j = _rng.Next(i + 1); (rest[i], rest[j]) = (rest[j], rest[i]); }
+        Queue.Clear(); if (cur != null) Queue.Add(cur); Queue.AddRange(rest); Index = cur == null ? -1 : 0; _pending = 0;
+    }
+
+    public void ToggleShuffle()
+    {
+        S.Shuffle = !S.Shuffle;
+        if (S.Shuffle) { if (Queue.Count > 0) Mix(); }
+        else if (_order != null) { var cur = Current; Queue.Clear(); Queue.AddRange(_order); _order = null; Index = cur == null ? -1 : Queue.IndexOf(cur); }
+        Edited(); StateChanged?.Invoke();
+    }
+
+    public void CycleRepeat() { S.Repeat = (S.Repeat + 1) % 3; Store.Save(); PrepareNext(); StateChanged?.Invoke(); }
+
+    public void SetVolume(double v) { S.Volume = Math.Clamp(v, 0, 1); Engine.Volume = (float)S.Volume; Store.Save(); }
+
+    public void SaveQueue()
+    {
+        int from = Math.Max(0, Index - 50);
+        Store.M.Queue = Queue.Skip(from).Take(500).ToList(); Store.M.QueueIndex = Index - from; Store.M.Position = Position;
+        Store.Save();
+    }
+}

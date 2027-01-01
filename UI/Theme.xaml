@@ -1,0 +1,147 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Hibiki.UI">
+  <FontFamily x:Key="Font">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+  <SolidColorBrush x:Key="Ink" Color="#F5F3FF"/>
+  <SolidColorBrush x:Key="Ink2" Color="#C4EDE9FE"/>
+  <SolidColorBrush x:Key="Ink3" Color="#94EDE9FE"/>
+  <SolidColorBrush x:Key="Line" Color="#1CFFFFFF"/>
+  <SolidColorBrush x:Key="Hover" Color="#14FFFFFF"/>
+  <SolidColorBrush x:Key="Solid" Color="#F21A1228"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#150B26"/>
+  <LinearGradientBrush x:Key="Glass" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#1EFFFFFF"/><GradientStop Color="#0CFFFFFF" Offset=".45"/><GradientStop Color="#14FFFFFF" Offset="1"/></LinearGradientBrush>
+  <LinearGradientBrush x:Key="Rim" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#60FFFFFF"/><GradientStop Color="#12FFFFFF" Offset=".3"/><GradientStop Color="#08FFFFFF" Offset=".6"/><GradientStop Color="#40D8B4FE" Offset="1"/></LinearGradientBrush>
+
+  <Style x:Key="Panel" TargetType="Border"><Setter Property="Background" Value="{StaticResource Glass}"/><Setter Property="BorderBrush" Value="{StaticResource Rim}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="20"/></Style>
+
+  <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border CornerRadius="12" BorderThickness="2" BorderBrush="{DynamicResource Accent}" Margin="-2"/></ControlTemplate></Setter.Value></Setter></Style>
+
+  <Style x:Key="BtnBase" TargetType="ButtonBase">
+    <Setter Property="Foreground" Value="{StaticResource Ink2}"/><Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Padding" Value="0"/><Setter Property="Tag" Value="99"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ButtonBase">
+        <Grid x:Name="R" RenderTransformOrigin=".5,.5" Background="Transparent">
+          <Grid.RenderTransform><ScaleTransform x:Name="S"/></Grid.RenderTransform>
+          <ui:RoundBorder Background="{TemplateBinding Background}"/>
+          <ui:RoundBorder x:Name="H" Background="#1CFFFFFF" Opacity="0"/><ui:Ripple/>
+          <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+          </Trigger>
+          <Trigger Property="IsPressed" Value="True">
+            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To=".93" Duration="0:0:0.08"/><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To=".93" Duration="0:0:0.08"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.55"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.55"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+          </Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="R" Property="Opacity" Value=".35"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="IconBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}"><Setter Property="FontFamily" Value="{StaticResource Icons}"/><Setter Property="FontSize" Value="15"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger></Style.Triggers></Style>
+  <Style x:Key="PillBtn" TargetType="Button" BasedOn="{StaticResource BtnBase}"><Setter Property="Background" Value="#16FFFFFF"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="18,0"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalContentAlignment" Value="Center"/></Style>
+  <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource PillBtn}"><Setter Property="Background" Value="{DynamicResource AccentGrad}"/><Setter Property="Foreground" Value="{StaticResource OnAccent}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="22,0"/></Style>
+  <Style x:Key="RoundPlay" TargetType="Button" BasedOn="{StaticResource IconBtn}"><Setter Property="Background" Value="{DynamicResource AccentGrad}"/><Setter Property="Foreground" Value="{StaticResource OnAccent}"/>
+    <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource OnAccent}"/></Trigger></Style.Triggers></Style>
+
+  <Style x:Key="LinkBtn" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource Ink2}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <TextBlock x:Name="T" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis" Background="Transparent"/>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="TextDecorations" Value="Underline"/><Setter TargetName="T" Property="Foreground" Value="{StaticResource Ink}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Cursor" Value="Arrow"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="NavBtn" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink2}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="40"/><Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="GroupName" Value="nav"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Grid Background="Transparent">
+        <Border x:Name="On" CornerRadius="14" Background="{DynamicResource AccentSoft}" Opacity="0"/>
+        <Border x:Name="H" CornerRadius="13" Background="#12FFFFFF" Opacity="0"/>
+        <Grid Margin="13,0,10,0"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="G" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="16" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="1" VerticalAlignment="Center"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></ContentPresenter.Resources></ContentPresenter></Grid>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+          <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter TargetName="G" Property="Foreground" Value="{DynamicResource Accent}"/>
+          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+          <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="MainNav" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink2}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="42"/><Setter Property="FontSize" Value="14"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="GroupName" Value="nav"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Grid Background="Transparent" RenderTransformOrigin=".5,.5"><Grid.RenderTransform><ScaleTransform x:Name="P"/></Grid.RenderTransform><Grid Margin="14,0,10,0"><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="G" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}" FontSize="17" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin=".5,.5"><TextBlock.RenderTransform><TransformGroup><ScaleTransform x:Name="S"/><RotateTransform x:Name="R"/></TransformGroup></TextBlock.RenderTransform></TextBlock>
+          <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding (ui:Ui.Badge), RelativeSource={RelativeSource TemplatedParent}}" FontSize="11.5" Foreground="{StaticResource Ink2}" VerticalAlignment="Center"/></Grid></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="ScaleX" To=".96" Duration="0:0:0.08"/><DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="ScaleY" To=".96" Duration="0:0:0.08"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.5"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation><DoubleAnimation Storyboard.TargetName="P" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.5"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/>
+          <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1.13" Duration="0:0:0.6"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1.13" Duration="0:0:0.6"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation><DoubleAnimation Storyboard.TargetName="R" Storyboard.TargetProperty="Angle" To="-7" Duration="0:0:0.6"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+          <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.3"/><DoubleAnimation Storyboard.TargetName="S" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.3"/><DoubleAnimation Storyboard.TargetName="R" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.3"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="ListNav" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="50"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="GroupName" Value="nav"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Grid Background="Transparent"><Border x:Name="On" CornerRadius="13" Background="{DynamicResource AccentSoft}" Opacity="0"/><Border x:Name="H" CornerRadius="13" Background="#12FFFFFF" Opacity="0"/><ContentPresenter Margin="7,0,8,0" VerticalAlignment="Center"/></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="Switch" TargetType="CheckBox">
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+      <Grid Width="46" Height="26"><Border CornerRadius="13" Background="#26FFFFFF"/><Border x:Name="On" CornerRadius="13" Background="{DynamicResource AccentGrad}" Opacity="0"/>
+        <Ellipse Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="4,0"><Ellipse.RenderTransform><TranslateTransform x:Name="T"/></Ellipse.RenderTransform></Ellipse></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True">
+        <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.55"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+        <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="T" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.55"><DoubleAnimation.EasingFunction><ui:SpringEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+      </Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Slider">
+    <Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="Height" Value="24"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+      <Grid Background="Transparent"><Border Height="4" CornerRadius="2" Background="#30FFFFFF" VerticalAlignment="Center"/>
+        <Track x:Name="PART_Track">
+          <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate><Grid Background="Transparent"><Border Height="4" CornerRadius="2" Background="{DynamicResource AccentGrad}" VerticalAlignment="Center" Margin="0,0,-6,0"/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+          <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+          <Track.Thumb><Thumb Focusable="False"><Thumb.Template><ControlTemplate><Grid Width="14" Height="24" Background="Transparent"><Ellipse x:Name="E" Width="13" Height="13" Fill="#F5F3FF"/></Grid></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track></Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/><Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+      <Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate><Border Background="Transparent"><Border x:Name="B" CornerRadius="3" Margin="2" Background="#30C4B5FD"/></Border><ControlTemplate.Triggers><Trigger Property="UIElement.IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#66C4B5FD"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ToolTip"><Setter Property="Background" Value="{StaticResource Solid}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontFamily" Value="{StaticResource Font}"/><Setter Property="FontSize" Value="12"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{TemplateBinding Background}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="9,5"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+
+  <Style TargetType="ContextMenu"><Setter Property="FontFamily" Value="{StaticResource Font}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="HasDropShadow" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu"><Border Background="{StaticResource Solid}" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="6"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420"><ItemsPresenter/></ScrollViewer></Border></ControlTemplate></Setter.Value></Setter></Style>
+  <Style TargetType="MenuItem"><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+      <Grid><Border x:Name="B" CornerRadius="9" Background="Transparent" Padding="10,8">
+        <Grid MinWidth="190"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="{TemplateBinding Icon}" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource Ink2}"/>
+          <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" MaxWidth="260"/>
+          <TextBlock x:Name="A" Grid.Column="2" Text="&#xE76C;" FontFamily="{StaticResource Icons}" FontSize="10" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/></Grid></Border>
+        <Popup IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Right" HorizontalOffset="4" AllowsTransparency="True" PopupAnimation="Fade"><Border Background="{StaticResource Solid}" BorderBrush="#2CFFFFFF" BorderThickness="1" CornerRadius="14" Padding="6"><ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="360"><ItemsPresenter/></ScrollViewer></Border></Popup></Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="#1CFFFFFF"/></Trigger><Trigger Property="HasItems" Value="True"><Setter TargetName="A" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter></Style>
+
+  <Style x:Key="Input" TargetType="TextBox"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="CaretBrush" Value="{StaticResource Ink}"/><Setter Property="SelectionBrush" Value="#A78BFA"/><Setter Property="FontSize" Value="14"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/></ControlTemplate></Setter.Value></Setter></Style>
+</ResourceDictionary>
