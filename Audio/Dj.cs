@@ -303,7 +303,7 @@ public static class Dj
             // Un bon passage de 4 mesures peut s'étirer : A tourne en boucle pendant que B monte, sur 8 ou 16 mesures.
             if ((p.Allowed & Moves.Roll) != 0)
                 foreach (var (pick, m) in found.Where(f => f.m.Beats == 16).OrderByDescending(f => f.pick).Take(6).ToList())
-                    foreach (int len in new[] { 32, 64 }) { double frames = m.Frames * len / 16; if (frames > 45.0 * Rate || m.To + frames * m.Speed > b.End - 60.0 * Rate) continue; found.Add((pick + (len == 64 ? .05 : .04), m with { Beats = len, Frames = frames, Extra = Extra.Loop })); }
+                    foreach (int len in new[] { 32, 64 }) { double frames = m.Frames * len / 16; if (frames > 45.0 * Rate || m.To + frames * m.Speed > b.End - 60.0 * Rate) continue; found.Add((pick + (len == 64 ? tone > .05 ? .06 : .035 : .045), m with { Beats = len, Frames = frames, Extra = Extra.Loop })); }
             for (int i = 0; i < found.Count; i++)
             {
                 // Le filtre cache les notes qui jurent ; le mélange les laisse entendre.
@@ -315,7 +315,7 @@ public static class Dj
             }
         }
         Gestures(a, b, p, leave, enter, Vary, Where, found);
-        var keep = new List<Blend>(); foreach (var (pick, m) in found.OrderByDescending(f => f.pick)) { if (keep.Any(k => k.Hard == m.Hard && Math.Abs(k.From - m.From) < Rate / 4 && Math.Abs(k.To - m.To) < Rate / 4)) continue; if (m.Hard && keep.Count(k => k.Hard) >= 5) continue; keep.Add(m with { Rank = pick * 100 }); if (keep.Count == 9) break; }
+        var keep = new List<Blend>(); foreach (var (pick, m) in found.OrderByDescending(f => f.pick)) { if (keep.Any(k => k.Hard == m.Hard && Math.Abs(k.From - m.From) < Rate / 4 && Math.Abs(k.To - m.To) < Rate / 4)) continue; if (keep.Count(k => k.Hard == m.Hard) >= 5) continue; keep.Add(m with { Rank = pick * 100 }); if (keep.Count == 10) break; }
         if (keep.Count > 0) return keep; var soft = Soft(a, b); return new() { soft with { Rank = soft.Score } };
     }
 

@@ -22,13 +22,14 @@ public sealed partial class Player
     /// <summary>Le geste préparé vers le titre suivant, ou null.</summary>
     public Moves? NextMove => BridgeAt != null ? _bridge!.Style : null;
     public static string Name(Moves m) => m switch { Moves.Mix => "Mélange calé", Moves.Filter => "Filtre", Moves.Cut => "Coupe franche", Moves.Echo => "Écho", Moves.Roll => "Boucle", Moves.Brake => "Freinage", _ => "Fondu" };
+    public static string Help(Moves m) => m switch { Moves.Mix => "Les deux titres jouent ensemble, battements calés", Moves.Filter => "Le titre s'amincit pendant que le suivant arrive", Moves.Cut => "Arrêt net, le suivant part sur le temps fort", Moves.Echo => "Le titre s'arrête et rebondit en écho", Moves.Roll => "Le dernier temps tourne en boucle de plus en plus vite", Moves.Brake => "Le titre ralentit comme un vinyle qu'on arrête", _ => "" };
     public Moves MovesOn => (Moves)S.DjMoves & Moves.All;
 
     long _entered; string _enteredId = ""; Moves _last, _before; bool _mixing;
     /// <summary>Un titre commence : on retient où l'on y est entré et le geste utilisé, pour varier le suivant.</summary>
     void Entered(Track t)
     {
-        if (_bridge is { } b && b.B == t.Id) { _entered = b.From; _before = _last; _last = b.Style; } else _entered = 0;
+        if (_bridge is { } b && b.B == t.Id) { _entered = b.From; _before = _last; _last = b.Style; if (Queue.Take(Index).LastOrDefault(x => x.Id == b.A) is { } from) _live = new(from, t, b); } else _entered = 0;
         _enteredId = t.Id; _bridge = null; _mixing = false; _blends.Clear(); _places.Clear();
     }
     Plan How() => new(S.DjWhere, MovesOn, _enteredId == Current?.Id ? _entered : 0, _last, _before);
@@ -53,7 +54,7 @@ public sealed partial class Player
                 g = await Task.Run(() => { foreach (var m in Dj.Now(here, there, how, (long)((at + 1.5) * TrackData.Rate))) { var x = Dj.Render(playing, d, m, ga, gb); if (x.Tight) return x; } return null; }); if (v != _nextVer) return;
             }
             if (g == null || Engine.Position >= g.OutAt / (double)TrackData.Rate - 1.02) { _mixing = false; Next(); return; }
-            _bridge = g; Engine.SetNext(d, t, g); QueueChanged?.Invoke();
+            _bridge = g; _bridgeTo = t; Engine.SetNext(d, t, g); QueueChanged?.Invoke();
         }
         catch (Exception e) { Log.Write("Enchaîner maintenant", e); _mixing = false; Next(); }
         finally { if (v != _nextVer) _mixing = false; }
@@ -70,12 +71,12 @@ public sealed partial class Player
     /// <summary>Le titre suivant habituel est déjà prêt : si rien n'aboutit à temps, la musique continue normalement.</summary>
     async Task Arrange(int v)
     {
-        var cur = Current; if (cur == null) return;
+        var cur = Current; if (cur == null) return; Settled = false;
         try
         {
             if (S.Autoplay && S.Repeat == 0 && !Offline() && Queue.Count - Index - 1 < Pool - 2) { await Extend(Pool); if (v != _nextVer) return; }
             var here = await Cache.Edges(cur); if (here == null || v != _nextVer) return;
-            var how = How(); var pool = (_pending > 0 ? Queue.Skip(NextIndex()).Take(1) : Queue.Skip(Index + 1).Where(Usable).Take(Pool)).ToList(); int got = 0;
+            Tagged(cur, here); var how = How(); var pool = (_pending > 0 ? Queue.Skip(NextIndex()).Take(1) : Queue.Skip(Index + 1).Where(Usable).Take(Pool)).ToList(); int got = 0;
             if (_blends.Count > 3000) { _blends.Clear(); _places.Clear(); }
             // D'abord ce qu'on connaît déjà, puis quelques nouveaux, sans se presser pour ménager YouTube.
             foreach (var t in pool.OrderBy(t => Cache.Compared(t.Id) ? 0 : Cache.OnDisk(t.Id) ? 1 : 2).ToList())
@@ -85,8 +86,8 @@ public sealed partial class Player
                 if (!_blends.ContainsKey((cur.Id, t.Id)))
                 {
                     DjInfo? there = null; try { there = await Cache.Edges(t); } catch (Exception e) { Log.Write("Comparaison de " + t.Id, e); if (e is System.Net.Http.HttpRequestException) { if (v != _nextVer) return; break; } }
-                    if (v != _nextVer) return; if (there == null) continue;
-                    var m = await Task.Run(() => Dj.Places(here, there, how)); if (v != _nextVer) return; _blends[(cur.Id, t.Id)] = m[0]; _places[(cur.Id, t.Id)] = m; if (load) QueueChanged?.Invoke();
+                    if (v != _nextVer) return; if (there == null) continue; Tagged(t, there);
+                    var m = Mine(cur, t, here, there, await Task.Run(() => Dj.Places(here, there, how))); if (v != _nextVer) return; _blends[(cur.Id, t.Id)] = m[0]; _places[(cur.Id, t.Id)] = m; if (load) QueueChanged?.Invoke();
                 }
             }
             double Rank(Track t, int i) => _blends[(cur.Id, t.Id)].Rank - i * .8 - (Same(cur, t) ? 200 : Taste.Artists(cur).Intersect(Taste.Artists(t)).Any() ? 12 : 0);
@@ -112,9 +113,10 @@ public sealed partial class Player
             if (best == null || d == null) return; if (bridge != null && Engine.Position >= bridge.OutAt / (double)TrackData.Rate - 1.02) bridge = null;
             int from = Queue.FindIndex(Index + 1, t => ReferenceEquals(t, best)); if (from < 0) return;
             if (from != Index + 1 && _pending == 0) { Queue.RemoveAt(from); Queue.Insert(Index + 1, best); SaveQueue(); }
-            _bridge = bridge; Engine.SetNext(d, best, bridge); QueueChanged?.Invoke();
+            _bridge = bridge; _bridgeTo = best; Engine.SetNext(d, best, bridge); QueueChanged?.Invoke();
         }
         catch (Exception e) { Log.Write("Mode DJ", e); }
+        finally { if (v == _nextVer) { Settled = true; if (_bridge == null) QueueChanged?.Invoke(); } }
     }
 
     /// <summary>Deux versions du même morceau s'enchaînent trop bien, mais personne ne veut l'entendre deux fois.</summary>

@@ -21,6 +21,8 @@ public sealed class Store
         public List<string> Searches { get; set; } = new();
         public List<Track> Queue { get; set; } = new();
         public int QueueIndex { get; set; } = -1;
+        /// <summary>Enchaînements retouchés à la main, rangés par paire de titres « a>b ».</summary>
+        public Dictionary<string, Hibiki.Audio.Touch> Touches { get; set; } = new();
         public double Position { get; set; }
         public List<Track> OfflineSingles { get; set; } = new();
         public List<string> Synced { get; set; } = new();

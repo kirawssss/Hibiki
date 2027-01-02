@@ -261,7 +261,7 @@ public sealed partial class Player
 
     public async void PrepareNext()
     {
-        int v = ++_nextVer; _mixing = false;
+        int v = ++_nextVer; _mixing = Settled = false;
         Engine.SetNext(null, null);
         if (StopAfterTrack) return;
         for (int guard = 0; guard < 5; guard++)

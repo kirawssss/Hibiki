@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         Sidebar(); OnTrack(); OnState(); Mode(); ApplyMotion();
         SourceInitialized += (_, _) => { if (!test) try { _keys = new MediaKeys(new WindowInteropHelper(this).Handle, Player, Dispatcher); } catch (Exception e) { Log.Write("Touches multimédia", e); } };
         ContentRendered += async (_, _) => { if (Player.Current is { } t) { try { await _cache.Open(t); } catch { } } Offline.Start(); _ = Task.Run(Images.TrimDisk); };
-        Closing += (_, _) => { Player.Close(Leave.Other); _mini?.Leave(); Player.SaveQueue(); _store.Flush(); _engine.Dispose(); };
+        Closing += (_, _) => { Player.StopTrial(false); Player.Close(Leave.Other); _mini?.Leave(); Player.SaveQueue(); _store.Flush(); _engine.Dispose(); };
     }
 
     public void BringBack() { _mini?.Close(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Show(); Activate(); Topmost = true; Topmost = false; }
@@ -206,6 +206,7 @@ public partial class MainWindow : Window
 
     void GoLiked() => GoTracks("liked", () => _store.M.Liked, l => new Hero(CardKind.Local, "Titres aimés", Count(l), null, Ico.HeartFill, l, null, null, Offline.Liked), null, new Note("Aucun titre aimé", "Clique sur le cœur d'un titre pour le retrouver ici."));
     public void GoList(Playlist l) => GoTracks("pl:" + l.Id, () => l.Tracks, t => new Hero(CardKind.Local, l.Name, Count(l.Tracks), null, null, t, null, l), l, new Note("Cette playlist est vide", "Cherche un titre et fais-le glisser ici, ou importe une playlist avec le bouton +.", "Chercher un titre", () => SearchText.Focus()));
+    public void GoMix() { if (_page?.Key != "mix") Go("mix", () => new() { new Greeting("Enchaînement"), new MixBlock() }); }
     void GoTop() => Go("top", () => { var l = _store.MostPlayed(50); var o = new List<object> { new Hero(CardKind.Local, "Tes plus écoutés", Count(l), null, Ico.Star, l) }; if (l.Count == 0) o.Add(new Note("Pas encore assez d'écoutes", "Cette liste se remplit toute seule avec les titres que tu réécoutes.")); o.AddRange(Rows(l, true)); return o; });
     void GoHistory() => Go("history", () => { var l = _store.M.History.ToList(); var o = new List<object> { new Greeting("Historique") }; if (l.Count == 0) o.Add(new Note("Rien pour l'instant", "Les titres que tu écoutes apparaîtront ici.")); o.AddRange(Rows(l)); return o; });
 
@@ -404,8 +405,8 @@ public partial class MainWindow : Window
     void FillQueue()
     {
         if (_queue == null) return; double at = _queue.Scroll?.VerticalOffset ?? 0; var l = new List<object>();
-        if (Player.Current is { } c) { l.Add(new Section("En lecture")); l.Add(new QueueItem(c, Player.Index, true)); l.Add(new DjSwitch()); }
-        if (Player.Index + 1 < Player.Queue.Count) { l.Add(new Section("À suivre")); for (int i = Player.Index + 1; i < Player.Queue.Count; i++) l.Add(new QueueItem(Player.Queue[i], i, false, Player.Fit(Player.Queue[i]))); }
+        if (Player.Current is { } c) { l.Add(new Section("En lecture")); l.Add(new QueueItem(c, Player.Index, true, null, Player.Tag(c))); l.Add(new DjSwitch()); }
+        if (Player.Index + 1 < Player.Queue.Count) { l.Add(new Section("À suivre")); for (int i = Player.Index + 1; i < Player.Queue.Count; i++) l.Add(new QueueItem(Player.Queue[i], i, false, Player.Fit(Player.Queue[i]), Player.Tag(Player.Queue[i]))); }
         if (l.Count == 0) l.Add(new Note("La file est vide", "Lance un titre pour la remplir.")); _queue.Set(l, false); _queue.Scroll?.ScrollToVerticalOffset(at);
     }
 

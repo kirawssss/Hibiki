@@ -53,7 +53,8 @@ public static class Covers
     }
     public static FrameworkElement Of(Card c, double size, double radius, int px) => c.Own != null ? Of(c.Own, size, radius, px) : c.Id == "liked" ? Glyph(Ico.HeartFill, size, radius) : c.Id == "top" ? Glyph(Ico.Star, size, radius) : Image(c.Thumb, size, c.Kind == CardKind.Artist ? size / 2 : radius, px);
 }
-public sealed record QueueItem(Track T, int Index, bool Now, int? Fit = null);
+public sealed record QueueItem(Track T, int Index, bool Now, int? Fit = null, string? Tag = null);
+public sealed record MixBlock;
 public sealed record DjSwitch;
 
 /// <summary>Page défilante virtualisée.</summary>
@@ -222,7 +223,7 @@ public sealed class QueueRow : Grid
         MouseEnter += (_, _) => { Ui.Fade(_bg, 1, 90); _del.Opacity = 1; if (_it is { Now: false }) _fit.Opacity = 0; }; MouseLeave += (_, _) => { Ui.Fade(_bg, 0, 160); _del.Opacity = 0; _fit.Opacity = 1; };
         DataContextChanged += (_, _) =>
         {
-            _it = DataContext as QueueItem; if (_it == null) return; _t.Text = _it.T.Title; _a.Text = _it.T.Artist; _fit.Text = _it.Fit is { } f ? f + " %" : ""; ToolTip = _it.Fit is { } g ? $"S'enchaîne à {g} % avec le titre en cours" : null; if (_it.Fit >= 60) _fit.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); else _fit.Foreground = Ui.Res<Brush>("Ink2"); Images.SetSrc(_art, _it.T.Thumb); _del.Visibility = _it.Now ? Visibility.Collapsed : Visibility.Visible;
+            _it = DataContext as QueueItem; if (_it == null) return; _t.Text = _it.T.Title; _a.Text = _it.Tag != null ? _it.Tag + "  •  " + _it.T.Artist : _it.T.Artist; _fit.Text = _it.Fit is { } f ? f + " %" : ""; ToolTip = _it.Fit is { } g ? $"S'enchaîne à {g} % avec le titre en cours" : null; if (_it.Fit >= 60) _fit.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); else _fit.Foreground = Ui.Res<Brush>("Ink2"); Images.SetSrc(_art, _it.T.Thumb); _del.Visibility = _it.Now ? Visibility.Collapsed : Visibility.Visible;
             if (_it.Now) _t.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); else _t.Foreground = Ui.Res<Brush>("Ink");
         };
         MouseLeftButtonDown += (_, e) => { _down = e.GetPosition(this); if (e.ClickCount == 2 && _it is { Now: false }) W.Player.JumpTo(_it.Index); };
@@ -265,7 +266,7 @@ public sealed class BlockView : ContentControl
 
     static FrameworkElement Build(object o) => o switch
     {
-        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), DjSwitch => DjView(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
+        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), MixBlock => new MixView(), DjSwitch => DjView(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
         Greeting g => new TextBlock { Text = g.Text, FontSize = 30, FontFamily = Ui.Display, FontWeight = FontWeights.SemiBold, Margin = new(4, 12, 0, 18) }, _ => new Border { Height = 24 }
     };
 
@@ -276,7 +277,8 @@ public sealed class BlockView : ContentControl
         var s = new StackPanel { Margin = new(0, 0, 14, 0) }; s.Children.Add(Ui.Text("Mode DJ", 13.5, "Ink", FontWeights.SemiBold)); var h = Ui.Text(what, 12.5, "Ink2"); h.TextWrapping = TextWrapping.Wrap; s.Children.Add(h); g.Children.Add(s);
         var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = on, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(c, "Mode DJ"); c.Click += (_, _) => { bool v = c.IsChecked == true; p.Dispatch(() => p.SetDj(v)); }; Grid.SetColumn(c, 1); g.Children.Add(c);
         if (!on) return g;
-        var all = new StackPanel(); all.Children.Add(g); var go = new Button { Style = Ui.Res<Style>("PillBtn"), Content = "Enchaîner maintenant", Margin = new(10, 10, 10, 0), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !p.Mixing }; go.Click += (_, _) => p.Dispatch(p.MixNow); all.Children.Add(go); return all;
+        var all = new StackPanel(); all.Children.Add(g); var go = new Button { Style = Ui.Res<Style>("PillBtn"), Content = "Enchaîner maintenant", Margin = new(10, 10, 10, 0), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !p.Mixing }; go.Click += (_, _) => p.Dispatch(p.MixNow); all.Children.Add(go);
+        var see = new Button { Style = Ui.Res<Style>("PillBtn"), Content = "Voir et retoucher", Margin = new(10, 8, 10, 0), HorizontalAlignment = HorizontalAlignment.Left }; see.Click += (_, _) => W.GoMix(); all.Children.Add(see); return all;
     }
 
     /// <summary>Boutons à bascule côte à côte, qui passent à la ligne.</summary>
@@ -473,8 +475,8 @@ static class SettingsView
         Row("Mode DJ", "Hibiki compare les titres à venir, choisit celui qui s'enchaîne le mieux et passe de l'un à l'autre comme un DJ. Il télécharge quelques titres d'avance.", Toggle(st.Dj, "Mode DJ", v => p.SetDj(v)));
         (string, string, Func<bool>, Action) Spot(string t, string help, int w) => (t, help, () => st.DjWhere == w, () => p.SetDjWhere(w));
         Row("DJ : où enchaîner", "Vers la fin : les titres passent presque en entier. Partout : au moins la moitié du titre, puis au meilleur moment. Courts extraits : environ une minute par titre.", BlockView.Pills(new[] { Spot("Vers la fin", "Presque tout le titre", 0), Spot("Partout", "Au moins la moitié du titre", 1), Spot("Courts extraits", "Environ une minute", 2) }));
-        (string, string, Func<bool>, Action) Move(Moves m, string help) => (Player.Name(m), help, () => (p.MovesOn & m) != 0, () => p.SetDjMove(m, (p.MovesOn & m) == 0));
-        Row("DJ : gestes", "Hibiki choisit parmi ceux qui sont allumés et évite de refaire le même deux fois de suite. Si tout est éteint, il fait un simple fondu.", BlockView.Pills(new[] { Move(Moves.Mix, "Les deux titres jouent ensemble, battements calés"), Move(Moves.Filter, "Le titre s'amincit pendant que le suivant arrive"), Move(Moves.Cut, "Arrêt net, le suivant part sur le temps fort"), Move(Moves.Echo, "Le titre s'arrête et rebondit en écho"), Move(Moves.Roll, "Le dernier temps tourne en boucle de plus en plus vite"), Move(Moves.Brake, "Le titre ralentit comme un vinyle qu'on arrête") }));
+        (string, string, Func<bool>, Action) Move(Moves m) => (Player.Name(m), Player.Help(m), () => (p.MovesOn & m) != 0, () => p.SetDjMove(m, (p.MovesOn & m) == 0));
+        Row("DJ : gestes", "Hibiki choisit parmi ceux qui sont allumés et évite de refaire le même deux fois de suite. Si tout est éteint, il fait un simple fondu.", BlockView.Pills(new[] { Move(Moves.Mix), Move(Moves.Filter), Move(Moves.Cut), Move(Moves.Echo), Move(Moves.Roll), Move(Moves.Brake) }));
         Row("Volume égal entre les titres", "Baisse les titres trop forts et remonte les plus faibles.", Toggle(st.Normalize, "Volume égal", v => st.Normalize = v));
         Row("Continuer avec des titres similaires", "Quand la file se termine, Hibiki enchaîne dans le même style, en évitant ce que tu viens d'entendre.", Toggle(st.Autoplay, "Titres similaires", v => { st.Autoplay = v; p.PrepareNext(); }));
         static Slider Share(double v, Action<double> set) { var s = new Slider { Minimum = 0, Maximum = 1, Value = v, Width = 190, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(s, "Part de découvertes"); s.ValueChanged += (_, _) => set(s.Value); return s; }

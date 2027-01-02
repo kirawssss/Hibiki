@@ -23,7 +23,7 @@ Hibiki checks for a new version when it starts. On Windows and Android, it downl
 ## Features
 
 - **Smooth playback**: crossfade between songs, volume normalization, preloading of the next track, 10-band equalizer
-- **DJ mode** (Windows): picks the upcoming song that follows best, then goes from one to the other like a DJ: beat-matched mix, filter, clean cut, echo, loop roll or vinyl brake. Songs can start and stop anywhere, and "Mix now" jumps on the next strong beat
+- **DJ mode** (Windows): picks the upcoming song that follows best, then goes from one to the other like a DJ: beat-matched mix, filter, clean cut, echo, loop roll or vinyl brake. Songs can start and stop anywhere, and "Mix now" jumps on the next strong beat. See each transition (both waveforms, bars, volume and bass curves), change its move, length or position, listen to it, and keep your version for those two songs
 - **Recommendations that don't loop**: a local algorithm mixes songs you like with new ones, and lets recently played songs rest
 - **Offline mode**: download songs, albums and playlists
 - **Playlists**: create, reorder, and import public playlists from Spotify or YouTube

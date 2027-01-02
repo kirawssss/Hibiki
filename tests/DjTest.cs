@@ -6,7 +6,7 @@ static class DjTest
     static float Gain(Analysis a) => (float)Math.Min(Math.Pow(10, Math.Clamp(-14 - a.Lufs, -14, 8) / 20), 1 / Math.Max(a.Peak, .05));
     public static int Run(string dir, string? sortie)
     {
-        Made(); var names = new Dictionary<string, string>(); var lib = Path.Combine(dir, "..", "bibliotheque.json");
+        Keys(); if (Environment.GetEnvironmentVariable("DJKEYS") != null) return 0; Made(); var names = new Dictionary<string, string>(); var lib = Path.Combine(dir, "..", "bibliotheque.json");
         if (File.Exists(lib)) foreach (var t in JsonSerializer.Deserialize<Store.Model>(File.ReadAllText(lib))!.History) names[t.Id] = t.Title + " · " + t.Artist;
         var files = Directory.GetFiles(dir, "*.webm").Where(f => new FileInfo(f).Length < 9_000_000).OrderBy(f => f).Skip(int.Parse(Environment.GetEnvironmentVariable("DJS") ?? "0")).Take(sortie == null ? 80 : 160).ToList(); var w = Stopwatch.StartNew(); var info = new System.Collections.Concurrent.ConcurrentDictionary<string, DjInfo>();
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = 6 }, f => { var kept = Environment.GetEnvironmentVariable("DJC"); var cf = kept == null ? null : Path.Combine(kept, Path.GetFileName(f) + ".dj" + DjInfo.Current); if (cf != null && File.Exists(cf)) { info[f] = JsonSerializer.Deserialize<DjInfo>(File.ReadAllText(cf))!; return; } var d = Load(f); if (d.Seconds is > 60 and < 600) { info[f] = Dj.Analyse(d, d.Analysis!); if (cf != null) File.WriteAllText(cf, JsonSerializer.Serialize(info[f])); } });
@@ -79,6 +79,19 @@ static class DjTest
             int m = r; for (int d = r - 20; d <= r + 20; d++) if (s[d] > s[m]) m = d; at[t] = (m - r) * 3; double part = s[m] / s.Max(); if (part < .8 || Math.Abs(at[t]) > 21) weak++; if (part < .6) ok = false;
         }
         return (ok && weak <= 1, at[0], at[2]);
+    }
+
+    /// <summary>Suites d'accords dans les 24 tonalités : le code trouvé doit être le bon, ou au moins un voisin.</summary>
+    static void Keys()
+    {
+        int exact = 0, near = 0; string[] code = new string[24]; for (int pc = 0; pc < 12; pc++) { code[pc] = (8 + 7 * pc - 1) % 12 + 1 + "B"; code[12 + pc] = (8 + 7 * (pc + 3) - 1) % 12 + 1 + "A"; }
+        var bad = new List<string>(); System.Threading.Tasks.Parallel.For(0, 24, new ParallelOptions { MaxDegreeOfParallelism = 6 }, k =>
+        {
+            int root = k % 12; bool minor = k >= 12; int n = 130 * 48000; var o = new float[n]; int[][] chords = minor ? new[] { new[] { 0, 3, 7 }, new[] { 8, 12, 15 }, new[] { 3, 7, 10 }, new[] { 7, 10, 14 } } : new[] { new[] { 0, 4, 7 }, new[] { 7, 11, 14 }, new[] { 9, 12, 16 }, new[] { 5, 9, 12 } };
+            for (int i = 0; i < n; i++) { int b = i / 24000; var c = chords[b / 4 % 4]; double v = 0, t = i / 48000.0, e = Math.Exp(-(i % 24000) / 9000.0); foreach (int z in c) { double f = 261.63 * Math.Pow(2, (root + z - (root > 5 ? 12 : 0)) / 12.0); v += Math.Sin(2 * Math.PI * f * t) + .4 * Math.Sin(4 * Math.PI * f * t); } o[i] = (float)(v * .07 * (.4 + e)); int q = i % 24000; if (q < 6000) o[i] += .5f * (float)(Math.Sin(2 * Math.PI * (50 * q / 48000.0 + 1.5 * (1 - Math.Exp(-q / 900.0)))) * Math.Exp(-q / 2500.0)); }
+            var got = Dj.AnalyseRaw(o).Key; var want = new Tone(int.Parse(code[k][..^1]), minor, "", 1); lock (bad) { if (got.Code == code[k]) exact++; else if (want.With(got with { Sure = 1 }) >= .7) near++; else bad.Add($"{code[k]} lu {got.Code}"); }
+        });
+        Console.WriteLine($"tonalités fabriquées : {exact} exactes, {near} voisines, {bad.Count} fausses {string.Join(", ", bad)}");
     }
 
     /// <summary>Morceaux fabriqués, dont le rythme exact est connu : le calage doit tomber juste à 12 ms près, du début à la fin.</summary>

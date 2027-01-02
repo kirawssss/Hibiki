@@ -56,6 +56,9 @@ public sealed partial class Engine : IDisposable
     public bool Playing => _playing;
     public bool Loaded { get { lock (_l) return _cur != null; } }
     public double Position { get { lock (_l) return _cur == null ? 0 : _cur.Pos / (double)Rate; } }
+    public bool Silent => _silent;
+    /// <summary>Titre en cours, place dans ce titre et, pendant un passage préparé, images déjà jouées de ce passage.</summary>
+    public (string? id, long pos, int? inside) Where { get { lock (_l) return _cur == null ? (null, 0, null) : (_cur.D.Id, _cur.Pos, _cur.Pre is { } p ? p.Pcm.Length / 2 - _cur.PreLeft : null); } }
     public double Duration { get { lock (_l) return _cur?.D.Seconds ?? 0; } }
     /// <summary>La platine actuelle est arrivée au bout.</summary>
     public bool AtEnd { get { lock (_l) return _cur != null && _endSent; } }
