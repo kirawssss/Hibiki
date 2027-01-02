@@ -177,7 +177,7 @@ sealed class Appareil : Device
         var vue = fenetre?.RootViewController; if (vue?.View == null) return false; while (vue.PresentedViewController is { } dessus) vue = dessus;
         var partage = new UIActivityViewController(new NSObject[] { NSUrl.FromFilename(file) }, null);
         // Sur iPad, ce panneau doit partir d'un endroit précis de l'écran.
-        if (partage.PopoverPresentationController is { } bulle) { bulle.SourceView = vue.View!; bulle.SourceRect = new CoreGraphics.CGRect(vue.View!.Bounds.GetMidX(), vue.View.Bounds.GetMidY(), 1, 1); bulle.PermittedArrowDirections = 0; }
+        if (partage.PopoverPresentationController is { } bulle) { bulle.SourceView = vue.View!; bulle.SourceRect = new CoreGraphics.CGRect(vue.View!.Bounds.Width / 2, vue.View.Bounds.Height / 2, 1, 1); bulle.PermittedArrowDirections = 0; }
         vue.PresentViewController(partage, true, null); return true;
     }
 
