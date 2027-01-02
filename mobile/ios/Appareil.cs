@@ -27,6 +27,7 @@ sealed class Appareil : Device
 
     public override bool Online => _enLigne;
     public override bool Metered => _limite;
+    public override bool Saving => NSProcessInfo.ProcessInfo.LowPowerModeEnabled;
 
     public override IDisposable OpenSound(Audio.Engine engine)
     {

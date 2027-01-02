@@ -275,7 +275,7 @@ public sealed class BlockView : ContentControl
     static FrameworkElement DjView()
     {
         var p = W.Player; bool on = p.Store.Settings.Dj; var g = new Grid { Margin = new(10, 12, 10, 2) }; g.ColumnDefinitions.Add(new()); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        string what = !on ? "Choisit la suite et enchaîne comme un DJ." : p.Mixing ? "Ça part au prochain temps fort…" : p.BridgeAt is { } at ? $"{Player.Name(p.NextMove!.Value)} à {(int)at / 60}:{(int)at % 60:00}" : "Compare les titres à venir…";
+        string what = !on ? "Choisit la suite et enchaîne comme un DJ." : p.DjLine;
         var s = new StackPanel { Margin = new(0, 0, 14, 0) }; s.Children.Add(Ui.Text("Mode DJ", 13.5, "Ink", FontWeights.SemiBold)); var h = Ui.Text(what, 12.5, "Ink2"); h.TextWrapping = TextWrapping.Wrap; s.Children.Add(h); g.Children.Add(s);
         var c = new CheckBox { Style = Ui.Res<Style>("Switch"), IsChecked = on, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(c, "Mode DJ"); c.Click += (_, _) => { bool v = c.IsChecked == true; p.Dispatch(() => p.SetDj(v)); }; Grid.SetColumn(c, 1); g.Children.Add(c);
         if (!on) return g;

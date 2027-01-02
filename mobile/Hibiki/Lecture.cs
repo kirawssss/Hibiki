@@ -51,7 +51,7 @@ public sealed class MiniPlayer : Panel
 public sealed class FullPlayer : Panel
 {
     static Player P => Hub.Player; public Backdrop Back { get; } = new() { Force = .62 }; public bool IsOpen { get; private set; }
-    readonly TranslateTransform _y = new(), _cx = new(); readonly Cover _cover = new(null, 300, 26, 600); readonly Panel _mid = new() { ClipToBounds = true }; readonly TextBlock _t = Ui.Text("", 23, null, FontWeight.Bold), _pos = Ui.Text("0:00", 12.5, Ui.Ink2), _dur = Ui.Text("0:00", 12.5, Ui.Ink2), _from = Ui.Text("", 13, Ui.Ink2, FontWeight.SemiBold); readonly Press _artist, _like, _play, _shuffle, _repeat, _lyrBtn, _queueBtn, _moon; readonly TextBlock _artistText = Ui.Text("", 16, Ui.Ink2); readonly WaveBar _wave = new(); readonly TextBlock _fxText = Ui.Text("Effets", 14.5, Ui.Ink2, FontWeight.SemiBold); readonly Press _fx; readonly FxPanel _tall; readonly Grid _root = new() { RowDefinitions = new("Auto,*,Auto") }; bool _seeking, _wide; string _view = "cover"; readonly Glyph _playGlyph = new(Ico.Play, 32, Ui.OnAccent);
+    readonly TranslateTransform _y = new(), _cx = new(); readonly Cover _cover = new(null, 300, 26, 600); readonly Panel _mid = new() { ClipToBounds = true }; readonly TextBlock _t = Ui.Text("", 23, null, FontWeight.Bold), _pos = Ui.Text("0:00", 12.5, Ui.Ink2), _dur = Ui.Text("0:00", 12.5, Ui.Ink2), _from = Ui.Text("", 13, Ui.Ink2, FontWeight.SemiBold); readonly Press _artist, _like, _play, _shuffle, _repeat, _lyrBtn, _queueBtn, _moon; readonly TextBlock _artistText = Ui.Text("", 16, Ui.Ink2); readonly WaveBar _wave = new(); readonly TextBlock _fxText = Ui.Text("Effets", 14.5, Ui.Ink2, FontWeight.SemiBold); readonly Press _fx, _dj; readonly TextBlock _djText = Ui.Text("DJ", 14.5, Ui.Ink2, FontWeight.Bold); readonly DjBar _djBar = new(); readonly FxPanel _tall; readonly Grid _root = new() { RowDefinitions = new("Auto,*,Auto") }; bool _seeking, _wide, _roomy = true; string _view = "cover"; readonly Glyph _playGlyph = new(Ico.Play, 32, Ui.OnAccent);
 
     public FullPlayer()
     {
@@ -62,11 +62,11 @@ public sealed class FullPlayer : Panel
         _wave.Seeked += P.Seek; _wave.Hovering += s => { _seeking = s != null; if (s != null) _pos.Text = Track.Time(s.Value); };
         _shuffle = Ui.Icon(Ico.Shuffle, "Lecture aléatoire", P.ToggleShuffle); _repeat = Ui.Icon(Ico.Repeat, "Répéter", P.CycleRepeat); _play = new Press(_playGlyph, P.Toggle, .9) { Width = 74, Height = 74, CornerRadius = new(37), Background = Ui.AccentGrad }; _playGlyph.HorizontalAlignment = HorizontalAlignment.Center; _playGlyph.VerticalAlignment = VerticalAlignment.Center;
         var ctl = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto,*,Auto,*,Auto"), Margin = new(0, 8, 0, 6) }; int i = 0; foreach (var b in new[] { _shuffle, Ui.Icon(Ico.Prev, "Précédent", P.Previous, 32, 58), _play, Ui.Icon(Ico.Next, "Suivant", P.Next, 32, 58), _repeat }) { b.VerticalAlignment = VerticalAlignment.Center; ctl.Children.Add(b.At(i)); i += 2; }
-        _lyrBtn = Ui.Icon(Ico.Lyrics, "Paroles", () => View("lyrics")); _queueBtn = Ui.Icon(Ico.List, "File d'attente", () => View("queue")); _moon = Ui.Icon(Ico.Moon, "Minuterie", Sheets.Sleep); _fx = new Press(_fxText, Sheets.Effects) { Padding = new(14, 0), Height = 46 }; Avalonia.Automation.AutomationProperties.SetName(_fx, "Effets"); _tall = new FxPanel(false); var foot = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto,*,Auto") }; foot.Children.Add(_lyrBtn.At(0)); foot.Children.Add(_moon.At(2)); foot.Children.Add(_fx.At(4)); foot.Children.Add(_queueBtn.At(6));
-        var title = Ui.Cols("*,Auto", Ui.Stack(0, _t, _artist), _like); var low = Ui.Stack(2, title, _wave.M(0, 8, 0, 0), Ui.Cols("*,Auto", _pos, _dur), ctl, _tall, foot).M(26, 0, 26, 10); low.MaxWidth = 560; _root.Children.Add(low.At(0, 2)); low.VerticalAlignment = VerticalAlignment.Center;
+        _lyrBtn = Ui.Icon(Ico.Lyrics, "Paroles", () => View("lyrics")); _queueBtn = Ui.Icon(Ico.List, "File d'attente", () => View("queue")); _moon = Ui.Icon(Ico.Moon, "Minuterie", Sheets.Sleep); _fx = new Press(_fxText, Sheets.Effects) { Padding = new(14, 0), Height = 46 }; Avalonia.Automation.AutomationProperties.SetName(_fx, "Effets"); _tall = new FxPanel(false); var foot = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto,*,Auto,*,Auto") }; _dj = new Press(_djText, Sheets.Dj) { Padding = new(12, 0), Height = 46 }; Avalonia.Automation.AutomationProperties.SetName(_dj, "Mode DJ"); foot.Children.Add(_lyrBtn.At(0)); foot.Children.Add(_moon.At(2)); foot.Children.Add(_fx.At(4)); foot.Children.Add(_dj.At(6)); foot.Children.Add(_queueBtn.At(8));
+        var title = Ui.Cols("*,Auto", Ui.Stack(0, _t, _artist), _like); var low = Ui.Stack(2, title, _wave.M(0, 8, 0, 0), Ui.Cols("*,Auto", _pos, _dur), ctl, _djBar.M(0, 0, 0, 6), _tall, foot).M(26, 0, 26, 10); low.MaxWidth = 560; _root.Children.Add(low.At(0, 2)); low.VerticalAlignment = VerticalAlignment.Center;
         SizeChanged += (_, e) =>
         {
-            _tall.IsVisible = e.NewSize.Height >= 760; // Téléphone couché : pochette à gauche, commandes à droite.
+            _tall.IsVisible = e.NewSize.Height >= 760; _roomy = e.NewSize.Height >= 660; Dj(); // Téléphone couché : pochette à gauche, commandes à droite.
             bool wide = e.NewSize.Width > e.NewSize.Height * 1.15; if (wide == _wide) return; _wide = wide; _root.RowDefinitions = new(wide ? "Auto,*" : "Auto,*,Auto"); _root.ColumnDefinitions = new(wide ? "*,*" : "*"); Grid.SetColumnSpan(head, wide ? 2 : 1); low.At(wide ? 1 : 0, wide ? 1 : 2);
         };
         new Swipe(head, false, d => _y.Y = Math.Max(0, d), EndDown); new Swipe(_cover, false, d => _y.Y = Math.Max(0, d), EndDown); new Swipe(_cover, true, d => { _cx.X = d; _cover.Opacity = 1 - Math.Min(.6, Math.Abs(d) / 500); }, (d, ok) =>
@@ -81,6 +81,8 @@ public sealed class FullPlayer : Panel
     public void Open() { if (IsOpen || P.Current == null) return; IsOpen = IsVisible = true; double h = Shell.It.Bounds.Height; _y.Y = h; Show(P.Current); State(); Progress(P.Position, P.Duration); _move?.Invoke(); _move = Ui.Tween(this, 380, k => _y.Y = h * (1 - k)); }
     public void Close() { if (!IsOpen) return; IsOpen = false; double from = _y.Y, h = Math.Max(1, Shell.It.Bounds.Height); _move?.Invoke(); _move = Ui.Tween(this, 280, k => _y.Y = from + (h - from) * k, () => { IsVisible = false; View("cover"); }); }
 
+    void Dj() { bool on = Hub.S.Dj; _djBar.IsVisible = on && _roomy; _djText.Foreground = on ? Ui.Accent : Ui.Ink2; if (on) _djBar.Sync(); }
+
     string? _shown;
     public void Show(Track? t)
     {
@@ -89,7 +91,7 @@ public sealed class FullPlayer : Panel
     }
     public void State()
     {
-        _playGlyph.Data = P.WantPlay ? Ico.Pause : Ico.Play; _play.Opacity = P.Loading ? .7 : 1; Avalonia.Automation.AutomationProperties.SetName(_play, P.WantPlay ? "Pause" : "Lecture"); void Lit(Press b, bool on) => ((Glyph)b.Child!).Fill = on ? Ui.Accent : Ui.Ink2;
+        Dj(); _playGlyph.Data = P.WantPlay ? Ico.Pause : Ico.Play; _play.Opacity = P.Loading ? .7 : 1; Avalonia.Automation.AutomationProperties.SetName(_play, P.WantPlay ? "Pause" : "Lecture"); void Lit(Press b, bool on) => ((Glyph)b.Child!).Fill = on ? Ui.Accent : Ui.Ink2;
         Lit(_shuffle, Hub.S.Shuffle); Lit(_repeat, Hub.S.Repeat > 0); ((Glyph)_repeat.Child!).Data = Hub.S.Repeat == 2 ? Ico.RepeatOne : Ico.Repeat; Avalonia.Automation.AutomationProperties.SetName(_repeat, new[] { "Répéter : non", "Répéter : toute la file", "Répéter : ce titre" }[Hub.S.Repeat]); Lit(_lyrBtn, _view == "lyrics"); Lit(_queueBtn, _view == "queue"); _fxText.Foreground = Hub.S.BassBoost > 0 || Hub.S.Speed != 1 || Hub.S.Reverb > 0 ? Ui.Accent : Ui.Ink2; Lit(_moon, P.SleepAt != null || P.StopAfterTrack);
     }
     public void Progress(double p, double d)
@@ -122,13 +124,15 @@ public sealed class FullPlayer : Panel
     // ---- file d'attente ----
 
     const double RowH = 62; ScrollViewer? _qs;
-    public void FillQueue() => FillQueue(false);
+    static bool _moving, _late;
+    /// <summary>La file a changé. Pendant qu'on y déplace un titre au doigt, on attend la fin du geste pour la redessiner.</summary>
+    public void FillQueue() { Dj(); if (_moving) { _late = true; return; } FillQueue(false); }
     void FillQueue(bool enter)
     {
         if (_view != "queue") return; var q = P.Queue; int from = P.Index + 1; var s = new StackPanel(); s.Children.Add(Ui.Text(q.Count > from ? "À suivre" : "Rien après ce titre", 18, null, FontWeight.Bold).M(26, 6, 0, 8)); double at = enter ? 0 : _qs?.Offset.Y ?? 0;
         for (int i = from; i < Math.Min(q.Count, from + 60); i++)
         {
-            int n = i; var t = q[i]; var tx = Ui.Stack(2, Ui.Text(t.Title, 15, null, FontWeight.Medium), Ui.Text(t.Artist + (t.Auto ? "  •  proposé" : ""), 13, Ui.Ink3)).M(12, 0, 4, 0); tx.VerticalAlignment = VerticalAlignment.Center; var grip = new Border { Width = 46, Height = 46, Background = Brushes.Transparent, Child = new Glyph(Ico.Move, 20, Ui.Ink3) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            int n = i; var t = q[i]; var tx = Ui.Stack(2, Ui.Text(t.Title, 15, null, FontWeight.Medium), Ui.Text(t.Artist + (t.Auto ? "  •  proposé" : "") + (P.Fit(t) is { } fit ? $"  •  {fit} %" : ""), 13, Ui.Ink3)).M(12, 0, 4, 0); tx.VerticalAlignment = VerticalAlignment.Center; var grip = new Border { Width = 46, Height = 46, Background = Brushes.Transparent, Child = new Glyph(Ico.Move, 20, Ui.Ink3) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             var row = new Press(Ui.Cols("Auto,*,Auto,Auto", new Cover(t.Thumb, 44, 9), tx, Ui.Icon(Ico.Close, "Retirer " + t.Title, () => P.Remove(n), 17, 42, Ui.Ink3), grip), () => P.JumpTo(n), .985) { Height = RowH, Padding = new(26, 0, 14, 0), Opacity = Hub.Player.Usable(t) ? 1 : .4 }; Grip(grip, row, n, from, Math.Min(q.Count, from + 60) - 1); s.Children.Add(row);
         }
         _qs = new ScrollViewer { Content = s, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden }; Put(_qs, enter); if (at > 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => _qs.Offset = new(0, at), Avalonia.Threading.DispatcherPriority.Loaded);
@@ -136,7 +140,7 @@ public sealed class FullPlayer : Panel
     static void Grip(Border g, Press row, int i, int min, int max)
     {
         Point? from = null; var t = new TranslateTransform();
-        g.PointerPressed += (_, e) => { from = e.GetPosition(Shell.It); e.Pointer.Capture(g); e.PreventGestureRecognition(); e.Handled = true; row.RenderTransform = t; row.ZIndex = 1; row.Background = Ui.Solid; Device.It.Tick(); }; g.PointerMoved += (_, e) => { if (from is { } f) { t.Y = Math.Clamp(e.GetPosition(Shell.It).Y - f.Y, (min - i) * RowH, (max - i) * RowH); e.Handled = true; } };
-        void End() { if (from == null) return; from = null; int to = i + (int)Math.Round(t.Y / RowH); t.Y = 0; row.ZIndex = 0; row.Background = Brushes.Transparent; if (to != i) P.Move(i, to); } g.PointerReleased += (_, e) => { e.Handled = true; End(); }; g.PointerCaptureLost += (_, _) => { t.Y = from == null ? t.Y : 0; End(); };
+        g.PointerPressed += (_, e) => { _moving = true; from = e.GetPosition(Shell.It); e.Pointer.Capture(g); e.PreventGestureRecognition(); e.Handled = true; row.RenderTransform = t; row.ZIndex = 1; row.Background = Ui.Solid; Device.It.Tick(); }; g.PointerMoved += (_, e) => { if (from is { } f) { t.Y = Math.Clamp(e.GetPosition(Shell.It).Y - f.Y, (min - i) * RowH, (max - i) * RowH); e.Handled = true; } };
+        void End() { if (from == null) return; from = null; _moving = false; int to = i + (int)Math.Round(t.Y / RowH); t.Y = 0; row.ZIndex = 0; row.Background = Brushes.Transparent; bool late = _late; _late = false; if (to != i) P.Move(i, to); else if (late) Shell.It.Full.FillQueue(); } g.PointerReleased += (_, e) => { e.Handled = true; End(); }; g.PointerCaptureLost += (_, _) => { t.Y = from == null ? t.Y : 0; End(); };
     }
 }

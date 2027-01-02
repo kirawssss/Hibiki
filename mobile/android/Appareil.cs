@@ -42,6 +42,7 @@ sealed class Appareil : Device
 
     public override bool Online => reseau.GetNetworkCapabilities(reseau.ActiveNetwork)?.HasCapability(NetCapability.Internet) == true;
     public override bool Metered => reseau.IsActiveNetworkMetered;
+    public override bool Saving => (app.GetSystemService(Context.PowerService) as PowerManager)?.IsPowerSaveMode == true;
     public override void Tick() => MainActivity.Ecran?.Window?.DecorView.PerformHapticFeedback(FeedbackConstants.ClockTick);
 
     public override bool CanInstall => true;

@@ -11,13 +11,14 @@ using System.Windows.Threading;
 using Hibiki.Audio;
 using Hibiki.Core;
 using Touch = Hibiki.Audio.Touch;
+using Zone = Hibiki.Audio.Section;
 
 namespace Hibiki.UI;
 
 /// <summary>Les deux ondes alignées, les mesures et les courbes. Tirer une onde déplace ce titre, mesure par mesure.</summary>
 public sealed class MixPicture : FrameworkElement
 {
-    public const double Row = 128, Gap = 14;
+    public const double Row = 128, Gap = 14, Band = 24;
     static readonly Brush Low = Ui.Frozen("#6A4FD0"), Mid = Ui.Frozen("#C884F5"), High = Ui.Frozen("#FFF4FF"), Box = Ui.Frozen("#14FFFFFF"), Loop = Ui.Frozen("#30FFB454"), LoopInk = Ui.Frozen("#FFC678");
     static readonly Pen Grid = Line("#1EFFFFFF", 1), Side = Line("#70FFFFFF", 1), Seam = Line("#90FFB454", 1);
     public static readonly Brush VolInk = Ui.Frozen("#FFFFFF"), BassInk = Ui.Frozen("#5FC7FF"), AirInk = Ui.Frozen("#FFD866");
@@ -30,7 +31,7 @@ public sealed class MixPicture : FrameworkElement
     byte[] _a = Array.Empty<byte>(), _b = Array.Empty<byte>(); Blend? _m; double _bar = 2, _shiftA, _shiftB; int _drag; Point _from;
     /// <summary>Un titre a été tiré de tant de secondes : vers la droite, il commence plus tôt.</summary>
     public event Action<bool, double>? Dragged;
-    public MixPicture() { Height = Row * 2 + Gap; Cursor = Cursors.SizeWE; Focusable = false; ClipToBounds = true; }
+    public MixPicture() { Height = Row * 2 + Gap + Band * 2; Cursor = Cursors.SizeWE; Focusable = false; ClipToBounds = true; }
 
     /// <summary>Lit les deux titres autour du passage, hors du fil de l'interface.</summary>
     public static (byte[] a, byte[] b, double before) Read(TrackData a, TrackData b, Bridge g)
@@ -43,28 +44,52 @@ public sealed class MixPicture : FrameworkElement
         }
         return (x, Dj.Relief(b, (long)(enter - s * speed), (long)(enter + (g.Length + s) * speed), cols), side);
     }
-    public void Set((byte[] a, byte[] b, double before) r, Bridge g) { (_a, _b, Before) = r; _m = g.Mix; Length = g.Length / (double)TrackData.Rate; _bar = g.Mix!.Bass * 4 / TrackData.Rate; _shiftA = _shiftB = 0; InvalidateVisual(); }
+    List<(double from, double to, Zone s)> _partsA = new(), _partsB = new();
+    /// <summary>Nom d'une partie du titre, en français.</summary>
+    public static string Name(Part p) => p switch { Part.Intro => "Intro", Part.Verse => "Couplet", Part.Chorus => "Refrain", Part.Break => "Creux", Part.Drop => "Drop", _ => "Fin" };
+    static readonly Dictionary<Part, (Brush fill, Brush ink)> Tints = new() { [Part.Intro] = Tint("#8FB7FF"), [Part.Verse] = Tint("#B9B3D6"), [Part.Chorus] = Tint("#FF8AD1"), [Part.Break] = Tint("#6FE3D2"), [Part.Drop] = Tint("#FFB454"), [Part.Outro] = Tint("#8FB7FF") };
+    static (Brush, Brush) Tint(string c) => (Ui.Frozen("#3A" + c[1..]), Ui.Frozen(c));
+    /// <summary>Les parties de chaque titre qui se voient ici, en secondes depuis le début du passage.</summary>
+    internal (string a, string b) Parts => (string.Join(" ", _partsA.Select(x => Name(x.s.Kind))), string.Join(" ", _partsB.Select(x => Name(x.s.Kind))));
+    public void Set((byte[] a, byte[] b, double before) r, Bridge g, DjInfo a, DjInfo b)
+    {
+        const double R = TrackData.Rate; var m = g.Mix!; double speed = m.Hard ? 1 : m.Speed, enter = m.To - (m.Hard ? g.Length : 0), side = r.before, end = g.Length / R + side;
+        List<(double, double, Zone)> See(DjInfo d, Func<long, double> at) => d.Sections.Where(s => s.Sure >= .4f && at(s.To) > -side && at(s.From) < end).Select(s => (Math.Max(-side, at(s.From)), Math.Min(end, at(s.To)), s)).ToList();
+        _partsA = See(a, f => (f - m.From) / R); _partsB = See(b, f => (f - enter) / R / speed); (_a, _b, Before) = r; _m = g.Mix; Length = g.Length / (double)TrackData.Rate; _bar = g.Mix!.Bass * 4 / TrackData.Rate; _shiftA = _shiftB = 0; InvalidateVisual(); }
     public double X(double t) => (t + Before) / Total * ActualWidth;
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth; if (w < 20) return; dc.DrawRectangle(Brushes.Transparent, null, new(0, 0, w, Height)); if (_m is not { } m) return;
-        double l = X(0), r = Math.Max(X(Length), l + 1); dc.DrawRoundedRectangle(Box, null, new(l, 0, r - l, Height), 6, 6);
-        if (!m.Hard) for (double t = _bar; t < Length - .05; t += _bar) dc.DrawLine(Grid, new(Math.Round(X(t)) + .5, 0), new(Math.Round(X(t)) + .5, Height));
+        Strip(dc, _partsA, 0, _shiftA); Strip(dc, _partsB, Height - Band + 6, _shiftB); dc.PushTransform(new TranslateTransform(0, Band)); double Height2 = Row * 2 + Gap;
+        double l = X(0), r = Math.Max(X(Length), l + 1); dc.DrawRoundedRectangle(Box, null, new(l, 0, r - l, Height2), 6, 6);
+        if (!m.Hard) for (double t = _bar; t < Length - .05; t += _bar) dc.DrawLine(Grid, new(Math.Round(X(t)) + .5, 0), new(Math.Round(X(t)) + .5, Height2));
         Wave(dc, _a, 0, _shiftA, 0, m.Hard && m.Style == Moves.Cut ? l : r); Wave(dc, _b, Row + Gap, _shiftB, m.Hard ? r : l, w);
         if (m.Loop > 0)
         {
             double one = m.Loop * m.Bass / TrackData.Rate; dc.DrawRoundedRectangle(Loop, null, new(l, 0, X(one) - l, Row), 6, 6); for (double t = one; t < Length - .05; t += one) dc.DrawLine(Seam, new(X(t), 0), new(X(t), Row));
             dc.DrawText(new FormattedText("Boucle", System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Ui.Res<FontFamily>("Font"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 12, LoopInk, VisualTreeHelper.GetDpi(this).PixelsPerDip), new(l + 8, 5));
         }
-        dc.DrawLine(Side, new(l, 0), new(l, Height)); dc.DrawLine(Side, new(r, 0), new(r, Height));
+        dc.DrawLine(Side, new(l, 0), new(l, Height2)); dc.DrawLine(Side, new(r, 0), new(r, Height2));
         void Draw(Pen p, double top, Func<Levels, double> f)
         {
             var g = new StreamGeometry(); using (var c = g.Open()) { const int N = 160; for (int i = 0; i <= N; i++) { double u = i / (double)N, v = f(m.At(Math.Min(u, .99999))); var at = new Point(l + (r - l) * u, top + 6 + (Row - 12) * (1 - v)); if (i == 0) c.BeginFigure(at, false, false); else c.LineTo(at, true, true); } }
             g.Freeze(); dc.DrawGeometry(null, p, g);
         }
-        if (r - l < 12) return; if (m.Style is Moves.Filter or Moves.Roll) Draw(Air, 0, v => v.AirA); Draw(Bass, 0, v => v.BassA); Draw(Vol, 0, v => v.VolA);
+        if (r - l < 12) { dc.Pop(); return; } if (m.Style is Moves.Filter or Moves.Roll) Draw(Air, 0, v => v.AirA); Draw(Bass, 0, v => v.BassA); Draw(Vol, 0, v => v.VolA);
         if (!m.Hard) { Draw(Bass, Row + Gap, v => v.BassB); Draw(Vol, Row + Gap, v => v.VolB); }
+        dc.Pop();
+    }
+
+    /// <summary>Couplets, refrains, drops… Une partie dont Hibiki n'est pas sûr reste pâle.</summary>
+    void Strip(DrawingContext dc, List<(double from, double to, Zone s)> parts, double top, double shift)
+    {
+        foreach (var (from, to, s) in parts)
+        {
+            double x = X(from) + shift + 1, w = X(to) + shift - 1 - x; if (w < 3) continue; var (fill, ink) = Tints[s.Kind]; dc.PushOpacity(s.Sure >= .7f ? 1 : .5); dc.DrawRoundedRectangle(fill, null, new(x, top, w, Band - 6), 5, 5);
+            var t = new FormattedText(Name(s.Kind), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Ui.Res<FontFamily>("Font"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 11.5, ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            if (t.Width + 10 <= w) dc.DrawText(t, new(x + 7, top + (Band - 6 - t.Height) / 2)); dc.Pop();
+        }
     }
 
     void Wave(DrawingContext dc, byte[] v, double top, double shift, double on, double off)
@@ -84,7 +109,7 @@ public sealed class MixPicture : FrameworkElement
         Part(0, on, .2); Part(on, off, .72); Part(off, w, .2);
     }
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (_m == null) return; _from = e.GetPosition(this); _drag = _from.Y < Row + Gap / 2 ? 1 : 2; CaptureMouse(); e.Handled = true; }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (_m == null) return; _from = e.GetPosition(this); _drag = _from.Y < Height / 2 ? 1 : 2; CaptureMouse(); e.Handled = true; }
     protected override void OnMouseMove(MouseEventArgs e) { if (_drag == 0) return; double d = e.GetPosition(this).X - _from.X; if (_drag == 1) _shiftA = d; else _shiftB = d; InvalidateVisual(); }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { if (_drag == 0) return; int k = _drag; double d = e.GetPosition(this).X - _from.X; _drag = 0; ReleaseMouseCapture(); e.Handled = true; if (Math.Abs(d) < 4) { _shiftA = _shiftB = 0; InvalidateVisual(); } else Dragged?.Invoke(k == 1, d / ActualWidth * Total); }
     protected override void OnLostMouseCapture(MouseEventArgs e) { if (_drag == 0) return; _drag = 0; _shiftA = _shiftB = 0; InvalidateVisual(); }
@@ -114,7 +139,7 @@ public sealed class MixView : StackPanel
     static FrameworkElement Legend()
     {
         var w = new WrapPanel { Margin = new(0, 12, 0, 0) }; foreach (var (t, b) in new[] { ("Volume", MixPicture.VolInk), ("Basses", MixPicture.BassInk), ("Filtre", MixPicture.AirInk) })
-        { var s = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 18, 0) }; s.Children.Add(new Border { Width = 16, Height = 3, CornerRadius = new(1.5), Background = b, Margin = new(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }); s.Children.Add(Ui.Text(t, 12.5, "Ink2")); w.Children.Add(s); } return w;
+        { var s = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 18, 0) }; s.Children.Add(new Border { Width = 16, Height = 3, CornerRadius = new(1.5), Background = b, Margin = new(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center }); s.Children.Add(Ui.Text(t, 12.5, "Ink2")); w.Children.Add(s); } w.Children.Add(Ui.Text("Nom de partie pâle : Hibiki n'en est pas sûr", 12.5, "Ink2")); return w;
     }
 
     static FrameworkElement Head(Track t, DjInfo i, Tone? other)
@@ -144,13 +169,20 @@ public sealed class MixView : StackPanel
         int v = ++_ver; _coming = s.G; try
         {
             if (await P.Infos(s.A, s.B) is not { } i) return; var a = await P.Cache.Open(s.A); var b = await P.Cache.Open(s.B); if (!a.Complete || !b.Complete || v != _ver) return; var r = await Task.Run(() => MixPicture.Read(a, b, s.G)); if (v != _ver) return;
-            bool first = _s == null; _s = s; _i = i; _busy = false; _pic.Set(r, s.G); _headA.Content = Head(s.A, i.a, null); _headB.Content = Head(s.B, i.b, i.a.Key); _empty.Visibility = _make.Visibility = Visibility.Collapsed; _body.Visibility = Visibility.Visible; if (first) Ui.Fade(_body, 1, 240, 0); var m = s.G.Mix!;
+            bool first = _s == null; _s = s; _i = i; _busy = false; _pic.Set(r, s.G, i.a, i.b); _headA.Content = Head(s.A, i.a, null); _headB.Content = Head(s.B, i.b, i.a.Key); _empty.Visibility = _make.Visibility = Visibility.Collapsed; _body.Visibility = Visibility.Visible; if (first) Ui.Fade(_body, 1, 240, 0); var m = s.G.Mix!;
             static string At(long f) => $"{f / TrackData.Rate / 60}:{f / TrackData.Rate % 60:00}"; var extra = new List<string>(); if (m.Loop > 0) extra.Add("boucle"); if ((m.Extra & Extra.Echo) != 0) extra.Add("écho");
-            _what.Text = $"{Player.Name(m.Style)}{(extra.Count > 0 ? " avec " + string.Join(" et ", extra) : "")}{(m.Hard ? "" : $", {m.Seconds:0} secondes")}. Le premier titre s'arrête à {At(m.From + (m.Hard ? 0 : (long)m.Frames))}, le suivant commence à {At(m.To)}.";
+            _what.Text = $"{Player.Name(m.Style)}{(extra.Count > 0 ? " avec " + string.Join(" et ", extra) : "")}{(m.Hard ? "" : $", {m.Seconds:0} secondes")}. Le premier titre s'arrête à {At(m.From + (m.Hard ? 0 : (long)m.Frames))}, le suivant commence à {At(m.To)}.{Why(s.G, i.a, i.b)}";
             _warn.Text = s.G.Tight ? "" : "Les batteries ne tombent pas bien ensemble ici. Essaie une autre durée, ou déplace un des deux titres."; _warn.Visibility = s.G.Tight ? Visibility.Collapsed : Visibility.Visible; Tools();
         }
         catch (Exception e) { Log.Write("Vue de l'enchaînement", e); }
         finally { if (v == _ver) _coming = null; }
+    }
+
+    /// <summary>Dit ce que le passage respecte dans la construction des titres, seulement quand Hibiki en est sûr.</summary>
+    static string Why(Bridge g, DjInfo a, DjInfo b)
+    {
+        const double R = TrackData.Rate; var m = g.Mix!; var o = new List<string>(); var end = a.Sections.Where(x => x.Sure >= .7f && x.Kind is (Part.Chorus or Part.Drop) && m.From >= x.To - .12 * R && m.From < x.To + 4 * R).FirstOrDefault(); if (end != null) o.Add(end.Kind == Part.Drop ? "il part à la fin du drop" : "il part à la fin du refrain");
+        double full = m.To + (m.Hard ? 0 : m.Frames * m.Speed); var next = b.Sections.FirstOrDefault(x => x.Sure >= .7f && x.Kind is (Part.Chorus or Part.Drop) && Math.Abs(x.From - full) < 1.5 * R); if (next != null) o.Add(next.Kind == Part.Drop ? "l'autre arrive sur son drop" : "l'autre arrive sur son refrain"); if (o.Count == 0) return ""; var t = string.Join(", ", o); return " " + char.ToUpper(t[0]) + t[1..] + ".";
     }
 
     // ---- retouche ----

@@ -8,7 +8,7 @@ namespace Hibiki.Audio;
 /// <summary>Un bord de morceau (début ou fin) vu battement par battement.</summary>
 public sealed class Edge
 {
-    public const int Size = 22; // 12 notes, 8 bandes, volume, accent grave
+    public const int Size = 21; // 12 notes, 8 bandes, volume. L'accent grave ne sert qu'à trouver Down.
     public double Bpm { get; set; }
     /// <summary>0 = pas de rythme net, 1 = métronome.</summary>
     public double Trust { get; set; }
@@ -25,9 +25,9 @@ public sealed class Edge
 }
 
 /// <summary>Ce que le mode DJ retient d'un morceau.</summary>
-public sealed class DjInfo
+public sealed class DjInfo : System.Text.Json.Serialization.IJsonOnDeserialized
 {
-    public const int Current = 3;
+    public const int Current = 4;
     public int Version { get; set; }
     public long End { get; set; }
     public long Start { get; set; }
@@ -36,6 +36,30 @@ public sealed class DjInfo
     public Edge Tail { get; set; } = new();
     /// <summary>Le reste du morceau, par fenêtres qui se recouvrent : un DJ peut entrer et sortir partout.</summary>
     public List<Edge> Middle { get; set; } = new();
+    public List<Section> Sections { get; set; } = new();
+    /// <summary>Probabilité de voix toutes les deux secondes depuis Start, deux valeurs 0..15 par octet, poids faible d'abord.</summary>
+    public byte[] Voice { get; set; } = Array.Empty<byte>();
+    public float VocalAt(long at)
+    {
+        if (at < Start || at >= End) return 0;
+        long i = (at - Start) / (2 * TrackData.Rate);
+        if (i / 2 < Voice.Length) return ((Voice[i / 2] >> ((int)(i & 1) * 4)) & 15) / 15f;
+        foreach (var s in Sections) if (at >= s.From && at < s.To) return s.Vocal;
+        return 0;
+    }
+    void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized()
+    {
+        Sections.TrimExcess();
+        // V3 : retirer l'ancien accent après lecture de Version, quel que soit l'ordre des champs JSON.
+        if (Version != 3) return;
+        foreach (var e in Middle.Prepend(Head).Append(Tail))
+        {
+            var old = e.Beats; var data = new byte[old.Length / 22 * Edge.Size];
+            for (int i = 0; i < data.Length; i += Edge.Size) Array.Copy(old, i / Edge.Size * 22, data, i, Edge.Size);
+            e.Beats = data;
+        }
+        Version = Current;
+    }
     public IEnumerable<Edge> All() => new[] { Head }.Concat(Middle).Append(Tail).Where(e => e.Count >= 16);
 
     Tone? _key;
@@ -140,22 +164,30 @@ public static class Dj
 
     // ---- analyse ----
 
-    public static DjInfo Analyse(TrackData d, Analysis a, CancellationToken ct = default)
+    public static DjInfo Analyse(TrackData d, Analysis a, CancellationToken ct = default) => AnalyseCore(d, a, true, ct);
+
+    internal static DjInfo AnalyseCore(TrackData d, Analysis a, bool sections, CancellationToken ct = default)
+        => Scan(a.Start, a.End, a.Lufs, (at, n) => Read(d, at, n), sections, ct);
+
+    static DjInfo Scan(long start, long end, double lufs, Func<long, int, float[]> read, bool sections, CancellationToken ct)
     {
-        long len = a.End - a.Start; int h = (int)Math.Min(len, HeadSeconds * Rate), t = (int)Math.Min(len, TailSeconds * Rate);
-        var i = new DjInfo { Version = DjInfo.Current, Start = a.Start, End = a.End, Lufs = a.Lufs }; if (len < Rate * 20) return i;
-        i.Head = Look(Read(d, a.Start, h), a.Start, a.Lufs); ct.ThrowIfCancellationRequested(); i.Tail = Look(Read(d, a.End - t, t), a.End - t, a.Lufs);
-        for (long at = a.Start + 45 * Rate; at + 80L * Rate < a.End; at += 42 * Rate) { ct.ThrowIfCancellationRequested(); var e = Look(Read(d, at, 60 * Rate), at, a.Lufs); if (e.Count >= 16) i.Middle.Add(e); }
+        long len = end - start; int h = (int)Math.Min(len, HeadSeconds * Rate), t = (int)Math.Min(len, TailSeconds * Rate);
+        var i = new DjInfo { Version = DjInfo.Current, Start = start, End = end, Lufs = lufs }; if (len < Rate * 20) return i;
+        var form = sections ? new Structure(i) : null;
+        Edge Window(long at, int n) { ct.ThrowIfCancellationRequested(); return Look(read(at, n), at, lufs, form); }
+        i.Head = Window(start, h); i.Tail = Window(end - t, t);
+        for (long at = start + 45 * Rate; at + 80L * Rate < end; at += 42 * Rate) { var e = Window(at, 60 * Rate); if (e.Count >= 16) i.Middle.Add(e); }
+        ct.ThrowIfCancellationRequested(); form?.Finish();
         return i;
     }
 
     internal static DjInfo AnalyseRaw(float[] mono)
     {
-        var s = new float[mono.Length * 2]; for (int i = 0; i < mono.Length; i++) s[i * 2] = s[i * 2 + 1] = mono[i]; int h = (int)(HeadSeconds * Rate), t = (int)(TailSeconds * Rate);
-        return new DjInfo { Start = 0, End = mono.Length, Lufs = -14, Head = Look(s[..(h * 2)], 0, -14), Tail = Look(s[^(t * 2)..], mono.Length - t, -14) };
+        float[] ReadMono(long at, int n) { var s = new float[n * 2]; for (int i = 0; i < n; i++) s[i * 2] = s[i * 2 + 1] = mono[at + i]; return s; }
+        return Scan(0, mono.Length, -14, ReadMono, true, default);
     }
 
-    static Edge Look(float[] pcm, long from, double lufs)
+    static Edge Look(float[] pcm, long from, double lufs, Structure? form)
     {
         int frames = pcm.Length / 2, n = (frames - Win) / Hop; if (n < 400) return new();
         var mono = new float[frames]; for (int i = 0; i < frames; i++) mono[i] = (pcm[i * 2] + pcm[i * 2 + 1]) * .5f;
@@ -225,7 +257,13 @@ public static class Dj
         int m2 = (frames - Big) / BigHop; var chroma = new float[Math.Max(1, m2) * 12]; var w2 = new float[Big]; for (int i = 0; i < Big; i++) w2[i] = .5f - .5f * MathF.Cos(2 * MathF.PI * i / Big);
         var pc = new int[Big / 2]; for (int i = 1; i < pc.Length; i++) { double hz = i * (double)Rate / Big; pc[i] = hz is < 60 or > 2000 ? -1 : ((int)Math.Round(12 * Math.Log2(hz / 440)) % 12 + 12) % 12; } pc[0] = -1;
         re = new float[Big]; im = new float[Big];
-        for (int f = 0; f < m2; f++) { for (int i = 0; i < Big; i++) { re[i] = mono[f * BigHop + i] * w2[i]; im[i] = 0; } Engine.Fft(re, im); for (int i = 1; i < pc.Length && i < 400; i++) if (pc[i] >= 0) chroma[f * 12 + pc[i]] += MathF.Sqrt(MathF.Sqrt(re[i] * re[i] + im[i] * im[i])); }
+        for (int f = 0; f < m2; f++)
+        {
+            for (int i = 0; i < Big; i++) { re[i] = mono[f * BigHop + i] * w2[i]; im[i] = 0; }
+            Engine.Fft(re, im);
+            for (int i = 1; i < pc.Length && i < 400; i++) if (pc[i] >= 0) chroma[f * 12 + pc[i]] += MathF.Sqrt(MathF.Sqrt(re[i] * re[i] + im[i] * im[i]));
+            if ((f & 1) == 0) form?.Voicing(from, f * BigHop + Big / 2, pcm, re, im);
+        }
 
         var feat = new byte[beats * Edge.Size]; var acc = new double[4]; double lowMean = 1e-6; for (int i = 0; i < n; i++) lowMean += low[i] / n;
         Span<double> c12 = stackalloc double[12];
@@ -237,8 +275,8 @@ public static class Dj
             for (int k = 0; k < 12; k++) feat[o + k] = (byte)(mx - mn < 1e-9 ? 0 : 255 * (c12[k] - mn) / (mx - mn));
             int i0 = (int)x0, i1 = Math.Min(n, (int)x1); double tot = 0;
             for (int k = 0; k < 8; k++) { double e = 0; for (int i = i0; i < i1; i++) e += bands[i * 8 + k]; e /= Math.Max(1, i1 - i0); tot += e; feat[o + 12 + k] = Db(e, lufs); }
-            feat[o + 20] = Db(tot, lufs); double hit = 0; for (int i = Math.Max(0, i0 - 2); i < Math.Min(n, i0 + 5); i++) hit = Math.Max(hit, low[i]); feat[o + 21] = (byte)Math.Min(255, hit / lowMean * 20);
-            double turn = 0; if (b > 0) for (int k = 0; k < 12; k++) turn += Math.Abs(feat[o + k] - feat[o - Edge.Size + k]) / 255.0; acc[b & 3] += feat[o + 21] / 60.0 + turn * .6;
+            feat[o + 20] = Db(tot, lufs); double hit = 0; for (int i = Math.Max(0, i0 - 2); i < Math.Min(n, i0 + 5); i++) hit = Math.Max(hit, low[i]); byte accent = (byte)Math.Min(255, hit / lowMean * 20);
+            double turn = 0; if (b > 0) for (int k = 0; k < 12; k++) turn += Math.Abs(feat[o + k] - feat[o - Edge.Size + k]) / 255.0; acc[b & 3] += accent / 60.0 + turn * .6;
         }
         int down = 0; for (int k = 1; k < 4; k++) if (acc[k] > acc[down]) down = k;
         // Premier temps : le rythme d'abord ; s'il hésite, le changement de notes et de graves.
@@ -282,23 +320,88 @@ public static class Dj
 
     // ---- compatibilité ----
 
-    /// <summary>Cherche l'endroit où la fin de A ressemble le plus au début de B.</summary>
+    // Marge pour l'attaque réelle et le recalage de Fit. Un refrain certain reste entier,
+    // même si Join doit essayer le deuxième ou le troisième choix.
+    static double Exit(DjInfo d, double at)
+    {
+        double bonus = 0;
+        foreach (var s in d.Sections)
+        {
+            if (s.Kind is not (Part.Chorus or Part.Drop) || s.Sure <= .4) continue;
+            double w = Math.Clamp((s.Sure - .4) * 2, 0, 1);
+            if (at > s.From + .12 * Rate && at < s.To - .12 * Rate)
+                return s.Sure >= .7f ? double.NegativeInfinity : -.23 * w;
+            if (at >= s.To - .12 * Rate) bonus = Math.Max(bonus, .19 * w * Math.Clamp(1 - (at - s.To) / (4 * Rate), 0, 1));
+        }
+        return bonus;
+    }
+
+    static double Entry(DjInfo d, double at, double length)
+    {
+        double bonus = 0;
+        foreach (var s in d.Sections)
+        {
+            if (s.Sure <= .4) continue;
+            double w = Math.Clamp((s.Sure - .4) * 2, 0, 1);
+            if (s.Kind == Part.Intro && at < s.To) bonus = Math.Max(bonus, .09 * w);
+            if (s.Kind is not (Part.Chorus or Part.Drop) || at > s.From + .12 * Rate) continue;
+            double gap = (s.From - at - length) / Rate;
+            bonus = Math.Max(bonus, w * (s.Kind == Part.Drop ? .23 : .16) * Math.Max(0, 1 - Math.Abs(gap) / (gap < 0 ? 1 : 5)));
+        }
+        return bonus;
+    }
+
+    static double VoiceRisk(DjInfo d, long at)
+    {
+        foreach (var s in d.Sections)
+            if (at >= s.From && at < s.To) return Math.Clamp((s.Sure - .3) * 4, 0, 1) * Math.Clamp((d.VocalAt(at) - .4) * 4, 0, 1);
+        return 0;
+    }
+
+    static double Music(DjInfo a, DjInfo b, long from, long to, double frames, double speed, int beats, double loop = 0, bool synced = false)
+    {
+        double score = Exit(a, from) + Entry(b, to, frames * speed);
+        if (double.IsNegativeInfinity(Exit(a, from + frames)) || (loop > 0 && double.IsNegativeInfinity(Exit(a, from + loop)))) return double.NegativeInfinity;
+        if (double.IsNegativeInfinity(score) || a.Sections.Count == 0 || b.Sections.Count == 0) return score;
+        // Échantillonner le chevauchement réellement entendu, boucle et vitesse comprises.
+        double clash = 0;
+        for (int i = 0; i < beats; i++)
+        {
+            double t = (i + .5) * frames / beats;
+            clash += Math.Min(VoiceRisk(a, from + (long)(loop > 0 ? t % loop : t)), VoiceRisk(b, to + (long)(t * speed)));
+        }
+        if (synced && clash < beats * .2)
+        {
+            // Quand les voix se laissent de la place, garder l'avantage du calage sur une coupe.
+            double trust = 0;
+            foreach (var s in a.Sections) if (s.From <= from && from < s.To) trust = s.Sure;
+            foreach (var s in b.Sections) if (s.From <= to && to < s.To) score += .14 * Math.Clamp((Math.Min(s.Sure, trust) - .35) * 4, 0, 1) * (1 - 5 * clash / beats);
+        }
+        return score - Math.Min(.5, clash / beats * (beats >= 16 ? .95 : beats >= 12 ? .65 : .35));
+    }
+
+    static long EntryLimit(DjInfo b, int where)
+    {
+        long length = b.End - b.Start;
+        double skip = where == 0 ? 40 * Rate : where == 1 ? Math.Min(length * .45, length - 80 * Rate) : Math.Min(length * .65, length - 60 * Rate);
+        return b.Start + (skip < 0 ? 1 : (long)skip);
+    }
 
     /// <summary>Les passages possibles, du plus au moins convaincant. À défaut, un fondu. Jamais vide.</summary>
     public static List<Blend> Places(DjInfo a, DjInfo b, Plan? how = null)
     {
-        var p = how ?? new Plan(); var found = new List<(double pick, Blend m)>(); double la = a.End - a.Start, lb = b.End - b.Start;
-        if (!a.All().Any() || !b.All().Any()) return new() { new(0, false, 0, 0, 0, 1, 0, 0) };
+        var p = how ?? new Plan(); var found = new List<(double pick, Blend m)>();
+        if (!a.All().Any() || !b.All().Any()) return new() { new(0, false, 0, 0, 0, 1, 0, 0, Style: Moves.None) };
         // D'où l'on peut sortir de A, et jusqu'où l'on peut entrer dans B.
         long leave = p.Where == 0 ? 0 : p.Entered + (long)(p.Where == 1 ? Math.Max(60 * Rate, (a.End - p.Entered) * .5) : 45 * Rate); leave = Math.Max(leave, p.After);
-        long enter = b.Start + (long)(p.Where == 0 ? 40 * Rate : p.Where == 1 ? Math.Min(lb * .45, lb - 80 * Rate) : Math.Min(lb * .65, lb - 60 * Rate)); if (enter < b.Start) enter = b.Start + 1;
+        long enter = EntryLimit(b, p.Where);
         double tone = a.Key.With(b.Key);
         // Le geste précédent ne revient pas tout de suite : un DJ varie.
         double Vary(Moves m) => (p.Last == m ? -.12 : 0) + (p.Before == m ? -.05 : 0);
         double Where(double exit, double entry) => p.Where == 0 ? 0 : -(entry - b.Start) / Rate * (p.Where == 1 ? .0008 : 0) - (p.Where == 2 ? Math.Max(0, exit - p.Entered - 80 * Rate) / Rate * .0025 : 0);
         if ((p.Allowed & (Moves.Mix | Moves.Filter)) != 0)
         {
-            if (p.Where == 0) Pairs(a.Tail, b.Head, a, b, 0, a.End, b.Start, enter, false, found);
+            if (p.Where == 0) Pairs(a.Tail, b.Head, a, b, leave, a.End, b.Start, enter, false, found);
             else foreach (var x in a.All()) { if (x.At(x.Count) < leave) continue; foreach (var y in b.All()) if (y.First < enter) Pairs(x, y, a, b, leave, a.End, b.Start, enter, true, found); }
             // Un bon passage de 4 mesures peut s'étirer : A tourne en boucle pendant que B monte, sur 8 ou 16 mesures.
             if ((p.Allowed & Moves.Roll) != 0)
@@ -311,12 +414,16 @@ public static class Dj
                 var extra = m.Extra; if ((p.Allowed & Moves.Roll) == 0) extra &= ~Extra.Loop;
                 // Sur un mélange court, A s'arrête net en écho : c'est plus franc qu'un fondu.
                 if (m.Beats <= 16 && vm >= vf && (p.Allowed & Moves.Echo) != 0 && p.Last != Moves.Echo && a.End - m.From - m.Frames > 4 * Rate) extra |= Extra.Echo;
-                found[i] = (pick + Math.Max(vm, vf) + Where(m.From + m.Frames, m.To) + tone * .09, m with { Style = vf > vm ? Moves.Filter : Moves.Mix, Extra = extra, Score = Math.Clamp(m.Score + (int)Math.Round(tone * 6), 0, 100) });
+                m = m with { Style = vf > vm ? Moves.Filter : Moves.Mix, Extra = extra, Score = Math.Clamp(m.Score + (int)Math.Round(tone * 6), 0, 100) };
+                found[i] = (pick + Math.Max(vm, vf) + Where(m.From + m.Frames, m.To) + tone * .09 + Music(a, b, m.From, m.To, m.Frames, m.Speed, m.Beats, m.Loop * m.Bass, true), m);
             }
         }
+        found.RemoveAll(f => double.IsNegativeInfinity(f.pick));
         Gestures(a, b, p, leave, enter, Vary, Where, found);
         var keep = new List<Blend>(); foreach (var (pick, m) in found.OrderByDescending(f => f.pick)) { if (keep.Any(k => k.Hard == m.Hard && Math.Abs(k.From - m.From) < Rate / 4 && Math.Abs(k.To - m.To) < Rate / 4)) continue; if (keep.Count(k => k.Hard == m.Hard) >= 5) continue; keep.Add(m with { Rank = pick * 100 }); if (keep.Count == 10) break; }
-        if (keep.Count > 0) return keep; var soft = Soft(a, b); return new() { soft with { Rank = soft.Score } };
+        if (keep.Count > 0) return keep;
+        if ((p.Allowed & (Moves.Mix | Moves.Filter)) == 0) return new() { new(0, false, 0, 0, 0, 1, 0, 0, Style: Moves.None) };
+        var soft = Soft(a, b, leave, enter); return new() { soft with { Rank = soft.Score, Style = (p.Allowed & Moves.Mix) != 0 ? Moves.Mix : Moves.Filter } };
     }
 
     /// <summary>Un instant où l'on peut entrer ou sortir net : un premier temps, avec la force du changement à cet endroit.</summary>
@@ -336,7 +443,9 @@ public static class Dj
                 double before = Loud(e, i - 8, i), after = Loud(e, i, i + 8), turn = 1 - Key(Notes(e, i - 8, i), Notes(e, i, i + 8)); int kick = -1; double near = .06 * Rate; for (int k = First(e.Kicks, at - near); k < e.Kicks.Length && e.Kicks[k] <= at + near; k++) if (kick < 0 || e.KickW[k] > e.KickW[kick]) kick = k;
                 double f = entry ? (open ? .3 : .55 * Math.Clamp((after - before) / 8, 0, 1)) + .25 * Math.Clamp((after - 40) / 9, 0, 1) + (kick >= 0 ? .2 * e.KickW[kick] / 255 : 0) : .45 * Math.Clamp(Math.Abs(after - before) / 8 + turn * .8, 0, 1) + .35 * Math.Clamp((before - 40) / 9, 0, 1) + (kick >= 0 ? .2 : .05);
                 // L'attaque commence un peu avant son point le plus raide.
-                l.Add(new((long)(kick >= 0 ? e.Kicks[kick] : at) - 12 * Rate / 1000, f, e, i));
+                long cue = (long)(kick >= 0 ? e.Kicks[kick] : at) - 12 * Rate / 1000;
+                double bonus = entry ? Entry(d, cue, 0) : Exit(d, cue);
+                if (cue >= lo && cue <= hi && double.IsFinite(bonus)) l.Add(new(cue, f + bonus / .38, e, i));
             }
         if (any) return l.OrderBy(c => c.At).ToList();
         var keep = new List<Cue>(); foreach (var c in l.OrderByDescending(c => c.Force)) { if (c.At < 0 || keep.Any(k => Math.Abs(k.At - c.At) < 2 * Rate)) continue; keep.Add(c); if (keep.Count == 8) break; } return keep;
@@ -359,8 +468,10 @@ public static class Dj
     /// <summary>Enchaîner tout de suite : les prochains premiers temps de A, à partir de <paramref name="from"/>.</summary>
     public static List<Blend> Now(DjInfo a, DjInfo b, Plan p, long from)
     {
-        var found = new List<(double pick, Blend m)>(); double lb = b.End - b.Start; long enter = b.Start + (long)(p.Where == 0 ? 40 * Rate : Math.Min(lb * .5, lb - 60 * Rate)); if (enter < b.Start) enter = b.Start + 1;
-        double Vary(Moves m) => p.Last == m ? -.12 : 0; var moves = (p.Allowed & ~(Moves.Mix | Moves.Filter)) == 0 ? p with { Allowed = Moves.Echo } : p; Gestures(a, b, moves, from, enter, Vary, (exit, _) => -(exit - from) / Rate * .02, found, true);
+        var found = new List<(double pick, Blend m)>(); long enter = EntryLimit(b, p.Where);
+        double Vary(Moves m) => p.Last == m ? -.12 : 0; void Look(DjInfo x) => Gestures(x, b, p, Math.Max(from, p.After), enter, Vary, (exit, _) => -(exit - from) / Rate * .02, found, true); Look(a);
+        // On attend la fin du refrain si elle est toute proche. Sinon « maintenant » l'emporte : on sort en plein refrain.
+        if (found.Count == 0 || found.Min(f => f.m.From) > from + 5L * Rate) { found.Clear(); Look(new DjInfo { Start = a.Start, End = a.End, Lufs = a.Lufs, Head = a.Head, Tail = a.Tail, Middle = a.Middle }); }
         return found.OrderByDescending(f => f.pick).Select(f => f.m).Take(5).ToList();
     }
 
@@ -376,25 +487,45 @@ public static class Dj
     {
         if (x.Count < 16 || y.Count < 16) return; double inTop = Math.Min(inHi, y.At(y.Count)), low = Math.Max(inLo, y.First - y.Period);
         if (inTop <= low) return; const double Reach = .12; const int Bin = Rate / 200; var votes = new float[(int)((inTop - low) / Rate * 1.15 * 200) + 60]; var near = new float[votes.Length];
+        bool structure = a.Sections.Any(s => s.Sure >= .55) || b.Sections.Any(s => s.Sure >= .55);
         foreach (var (sa, sb) in new[] { (1, 1), (2, 1), (1, 2) })
         {
             double speed = y.Period * sb / (x.Period * sa), off = Math.Abs(speed - 1); if (off > Reach) continue; double tempo = 1 - off / Reach * .7 - (sa + sb - 2) * .15;
-            foreach (int len in new[] { 64, 32, 16, 8 })
+            // Une seule mesure est une sortie de secours pour deux parties chantées.
+            // Il peut aussi ne rester que trois mesures avant la prochaine frontière.
+            foreach (int len in structure ? new[] { 64, 32, 16, 12, 8, 4 } : new[] { 64, 32, 16, 8 })
                 for (int i = x.Count - len * sa; i >= 0; i--)
                 {
                     double at = x.At(i), frames = len * sa * x.Period, cut = (a.End - at - frames) / Rate; if (bars ? at + frames < outLo : cut > 22) break; if (cut < -.1 || at < outLo || (bars && ((i - x.Down) & 3) != 0)) continue;
+                    if (double.IsNegativeInfinity(Exit(a, at)) || double.IsNegativeInfinity(Exit(a, at + frames))) continue;
                     // Chaque paire de coups du même genre vote pour un décalage ; les vrais calages ressortent.
                     Array.Clear(votes); double zero = low / speed - 20 * Bin;
                     void Vote(int[] p, byte[] pw, int[] q, byte[] qw) { for (int k = First(p, at); k < p.Length && p[k] < at + frames; k++) for (int l = 0; l < q.Length; l++) { int v = (int)((q[l] / speed - (p[k] - at) - zero) / Bin); if (v < 0) continue; if (v >= votes.Length) break; votes[v] += Math.Min(pw[k], qw[l]); } }
                     Vote(x.Kicks, x.KickW, y.Kicks, y.KickW); Vote(x.Snares, x.SnareW, y.Snares, y.SnareW);
                     for (int v = 2; v < near.Length - 2; v++) near[v] = votes[v] + .8f * (votes[v - 1] + votes[v + 1]) + .4f * (votes[v - 2] + votes[v + 2]);
-                    for (int go = 0; go < 5; go++)
+                    // Davantage d'options quand le phrasé peut écarter un très bon calage.
+                    // Même contrôle des coups, y compris pour un départ visant précisément le drop.
+                    int tries = !structure ? 5 : bars ? 8 : 14;
+                    for (int go = 0; go < tries + (structure ? b.Sections.Count : 0); go++)
                     {
-                        int top = 2; for (int v = 3; v < near.Length - 2; v++) if (near[v] > near[top]) top = v; if (near[top] < 300) break; for (int v = Math.Max(0, top - 12); v < Math.Min(near.Length, top + 13); v++) near[v] = 0;
-                        if (Fit(x, y, at, frames, zero + (top + .5) * Bin, speed, len) is not { } f) continue; double to = f.to, skip = (to - b.Start) / Rate; if (to < 0 || to < low - .05 * Rate || to > inTop) continue;
+                        double start;
+                        if (go < tries)
+                        {
+                            int top = 2; for (int v = 3; v < near.Length - 2; v++) if (near[v] > near[top]) top = v;
+                            if (near[top] < 300) { go = tries - 1; continue; }
+                            for (int v = Math.Max(0, top - 12); v < Math.Min(near.Length, top + 13); v++) near[v] = 0;
+                            start = zero + (top + .5) * Bin;
+                        }
+                        else
+                        {
+                            var cue = b.Sections[go - tries]; if (cue.Kind is not (Part.Drop or Part.Chorus) || cue.Sure < .6) continue;
+                            start = cue.From / speed - frames; if (start * speed < low || start * speed > inTop) continue;
+                        }
+                        if (Fit(x, y, at, frames, start, speed, len, len == 4) is not { } f) continue; double to = f.to, skip = (to - b.Start) / Rate; if (to < 0 || to < low - .05 * Rate || to > inTop) continue;
                         int j = (int)Math.Round((to - y.First) / y.Period); if (j < 0 || j + len * sb > y.Count) continue;
                         var (notes, sound, level) = Alike(x, i, sa, y, j, sb, len); bool same = (((i - x.Down) - (j - y.Down)) & 3) == 0, bar = same && ((i - x.Down) & 3) == 0; if (level < .15) continue;
                         double s = .4 * f.beat + .22 * notes + .12 * sound + .14 * level + .12 * tempo, note = 50 + 50 * Math.Clamp((s - .35) / .5, 0, 1), pick = note / 100 - (bars ? 0 : cut * .006 + skip * .006) + (bar ? .05 : same ? .03 : 0) + (len == 16 ? .04 : len == 32 ? .06 : len == 64 ? .07 : 0);
+                        if (len == 4) { if (f.beat < .6) continue; pick -= .1; }
                         found.Add((pick, new((int)Math.Round(note), true, (long)at, (long)to, frames, f.speed, x.Period * sa, len, Extra: len >= 32 && Steady(x, i, sa, y, j, sb, len) ? Extra.Loop : Extra.None)));
                     }
                 }
@@ -404,7 +535,7 @@ public static class Dj
     static int First(int[] at, double from) { int i = Array.BinarySearch(at, (int)from); return i < 0 ? ~i : i; }
 
     /// <summary>Compare les coups un à un pour un calage donné, l'affine, et le refuse s'il dérive ou ne tient pas du début à la fin.</summary>
-    static (double to, double speed, double beat)? Fit(Edge x, Edge y, double from, double frames, double start, double speed, int len)
+    static (double to, double speed, double beat)? Fit(Edge x, Edge y, double from, double frames, double start, double speed, int len, bool shortMix = false)
     {
         const double Wide = .03 * Rate; double shift = 0, slope = 0; var err = new List<(double t, double e, double w)>(); Span<double> hit = stackalloc double[4], all = stackalloc double[4];
         for (int pass = 0; pass < 3; pass++)
@@ -427,24 +558,26 @@ public static class Dj
             if (pass < 2) { shift += se - g * st; slope += g; continue; }
             // Derniers contrôles : assez de coups communs, partout dans le passage, et très peu d'écart.
             double ks = sum[0] > 0 ? both[0] / sum[0] : 0, ss = sum[1] > 0 ? both[1] / sum[1] : 0, share = (both[0] + both[1]) / (sum[0] + sum[1]); var abs = err.Select(z => Math.Abs(z.e)).OrderBy(z => z).ToList();
-            if (ks < .35 || share < (len == 8 ? .5 : .42) || abs[abs.Count / 2] > .009 * Rate || Math.Abs(g) * frames > .01 * Rate) return null; for (int z = 0; z < 4; z++) if (all[z] < 1 || hit[z] / all[z] < .2) return null;
+            if (ks < .35 || share < (shortMix ? .6 : len == 8 ? .5 : .42) || abs[abs.Count / 2] > .009 * Rate || Math.Abs(g) * frames > .01 * Rate) return null; for (int z = 0; z < 4; z++) if (all[z] < 1 || hit[z] / all[z] < .2) return null;
             return ((start + shift) * speed, speed * (1 + slope), Math.Clamp((.6 * ks + .4 * Math.Max(ss, .5 * ks) - .4) / .5, 0, 1));
         }
         return null;
     }
 
     /// <summary>Sans calage possible. Si l'un des deux morceaux n'a pas de batterie à cet endroit, rien ne peut se décaler : le mélange reste propre.</summary>
-    static Blend Soft(DjInfo a, DjInfo b)
+    static Blend Soft(DjInfo a, DjInfo b, long leave, long enter)
     {
         Edge x = a.Tail, y = b.Head; double top = double.MinValue; Blend best = new(0, false, 0, 0, 0, 1, 0, 0);
         double Drum(Edge e, double from, double frames, int beats) { double v = 0; for (int k = First(e.Kicks, from); k < e.Kicks.Length && e.Kicks[k] < from + frames; k++) v += e.KickW[k]; for (int k = First(e.Snares, from); k < e.Snares.Length && e.Snares[k] < from + frames; k++) v += e.SnareW[k]; return v / 255 / beats; }
         foreach (int len in new[] { 16, 8 }) for (int i = x.Count - len; i >= 0; i--)
         {
-            double frames = len * x.Period, cut = (a.End - x.At(i) - frames) / Rate; if (cut > 18) break; if (cut < -.1) continue; bool quiet = Drum(x, x.At(i), frames, len) < .12;
+            double frames = len * x.Period, cut = (a.End - x.At(i) - frames) / Rate; if (cut > 18 || x.At(i) < leave) break; if (cut < -.1) continue; bool quiet = Drum(x, x.At(i), frames, len) < .12;
             for (int j = 0; j + len <= y.Count; j++)
             {
                 double skip = (y.At(j) - b.Start) / Rate; if (skip > 10) break; bool calm = quiet || Drum(y, y.At(j), frames, len) < .12; var (notes, sound, level) = Alike(x, i, 1, y, j, 1, len); calm &= notes > .55 && level > .2;
-                double s = .5 * notes + .25 * sound + .25 * level, pick = s + (calm ? .3 : 0) - cut * .01 - skip * .01; if (pick <= top) continue; top = pick; best = new((int)Math.Round(100 * Math.Clamp((s - .3) / .6, 0, 1) * (calm ? .75 : .5)), false, (long)x.At(i), (long)y.At(j), frames, 1, x.Period, len, calm);
+                if (y.At(j) > enter) break;
+                double s = .5 * notes + .25 * sound + .25 * level, pick = s + (calm ? .3 : 0) - cut * .01 - skip * .01 + Music(a, b, (long)x.At(i), (long)y.At(j), frames, 1, len);
+                if (pick <= top) continue; top = pick; best = new((int)Math.Round(100 * Math.Clamp((s - .3) / .6, 0, 1) * (calm ? .75 : .5)), false, (long)x.At(i), (long)y.At(j), frames, 1, x.Period, len, calm);
             }
         }
         return best;

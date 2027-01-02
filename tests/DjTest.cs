@@ -29,7 +29,7 @@ static class DjTest
                 foreach (var c in z.next.Select(k => (k, p: Dj.Places(info[z.q], info[k]))).Where(c => c.p[0].Synced || c.p[0].Calm).OrderByDescending(c => c.p[0].Score).Take(8))
                 {
                     tries++; var db = Load(c.k); (float[] x, float[] y, int n) h = default; Dj.Heard = (x, y, n) => h = ((float[])x.Clone(), (float[])y.Clone(), n); var j = Dj.Join(da, db, c.p, 1, 1); Dj.Heard = null;
-                    if (j is { } g) return (kind: g.m.Calm ? 2 : 1, tries, g.m, j: Judge(h.x, h.y, h.n, g.m.Bass, 0), bad: g.m.Calm ? null : new[] { 40 * 48.0, g.m.Bass / 4, g.m.Bass / 3, g.m.Bass / 2 }.Select(s => Judge(h.x, h.y, h.n, g.m.Bass, (int)s).ok).ToArray(), name: N(z.q) + " → " + N(c.k));
+                    if (j is { } g) return (kind: g.m.Calm ? 2 : 1, tries, g.m, j: Judge(h.x!, h.y!, h.n, g.m.Bass, 0), bad: g.m.Calm ? null : new[] { 40 * 48.0, g.m.Bass / 4, g.m.Bass / 3, g.m.Bass / 2 }.Select(s => Judge(h.x!, h.y!, h.n, g.m.Bass, (int)s).ok).ToArray(), name: N(z.q) + " → " + N(c.k));
                 }
                 return (kind: 0, tries, m: new Blend(0, false, 0, 0, 0, 1, 0, 0), j: (ok: false, a: 0.0, b: 0.0), bad: (bool[]?)null, name: N(z.q));
             }).ToList();
@@ -44,16 +44,18 @@ static class DjTest
         foreach (int where in new[] { 0, 1, 2 })
         {
             var g = new Random(5); string cur = info.Keys.OrderBy(k => k).ElementAt(3); long entered = info[cur].Start; Moves l1 = 0, l2 = 0; var used = new Dictionary<Moves, int>(); var bars = new SortedDictionary<int, int>(); int loops = 0, echoes = 0; double harmony = 0; var played = new List<double>(); var entries = new List<double>(); var seen = new HashSet<string> { cur }; int none = 0; var clock = Stopwatch.StartNew(); int pairs = 0;
-            for (int n = 0; n < 30; n++)
+            for (int n = 0; n < 30 && seen.Count < info.Count; n++)
             {
                 var plan = new Plan(where, Moves.All, entered, l1, l2); var next = info.Keys.OrderBy(k => k).Where(k => !seen.Contains(k) && Title(k) != Title(cur)).OrderBy(_ => g.Next()).Take(10).ToList();
-                var c = next.AsParallel().AsOrdered().WithDegreeOfParallelism(6).Select(k => (k, p: Dj.Places(info[cur], info[k], plan))).OrderByDescending(x => x.p[0].Rank).ToList(); pairs += 10; (string k, Blend m, Bridge b)? got = null; var da = Load(cur);
+                var c = next.AsParallel().AsOrdered().WithDegreeOfParallelism(6).Select(k => (k, p: Dj.Places(info[cur], info[k], plan))).OrderByDescending(x => x.p[0].Rank).ToList(); pairs += next.Count; (string k, Blend m, Bridge b)? got = null; var da = Load(cur);
                 foreach (var x in c.Take(6)) if (Dj.Join(da, Load(x.k), x.p, 1, 1) is { } z) { got = (x.k, z.m, z.g); break; }
+                if (next.Count == 0) break;
                 if (got is not { } w2) { none++; cur = next[0]; entered = 0; seen.Add(cur); continue; }
                 if (!w2.m.Hard) { bars[w2.m.Beats / 4] = bars.GetValueOrDefault(w2.m.Beats / 4) + 1; if (w2.m.Loop > 0) { loops++; if (where == 1) clips.TryAdd(Moves.All, (cur, w2.k, w2.m)); } if ((w2.m.Extra & Extra.Echo) != 0) echoes++; } harmony += info[cur].Key.With(info[w2.k].Key); used[w2.b.Style] = used.GetValueOrDefault(w2.b.Style) + 1; played.Add((w2.b.OutAt - entered) / 48000.0); entries.Add((w2.b.To - w2.b.Pcm.Length / 2 - info[w2.k].Start) / 48000.0); if (where == 1 && n < 30 && !clips.ContainsKey(w2.b.Style)) clips[w2.b.Style] = (cur, w2.k, w2.m);
                 cur = w2.k; seen.Add(cur); entered = w2.b.From; l2 = l1; l1 = w2.b.Style;
             }
-            Console.WriteLine($"{new[] { "vers la fin", "partout", "courts extraits" }[where]} : " + string.Join(", ", used.OrderByDescending(u => u.Value).Select(u => $"{u.Key} {u.Value}")) + $", rien {none} ; écoute médiane {played.Order().ElementAt(played.Count / 2):0} s (de {played.Min():0} à {played.Max():0}), entrée médiane {entries.Order().ElementAt(entries.Count / 2):0} s (max {entries.Max():0}) ; {clock.ElapsedMilliseconds / pairs} ms par paire ; mesures " + string.Join(", ", bars.Select(z => $"{z.Key}x{z.Value}")) + $" ; {loops} boucles, {echoes} échos ; accord {harmony / 30:0.00}");
+            if (played.Count == 0) { Console.WriteLine($"Aucun passage (Where={where})"); continue; }
+            Console.WriteLine($"{new[] { "vers la fin", "partout", "courts extraits" }[where]} : " + string.Join(", ", used.OrderByDescending(u => u.Value).Select(u => $"{u.Key} {u.Value}")) + $", rien {none} ; écoute médiane {played.Order().ElementAt(played.Count / 2):0} s (de {played.Min():0} à {played.Max():0}), entrée médiane {entries.Order().ElementAt(entries.Count / 2):0} s (max {entries.Max():0}) ; {clock.ElapsedMilliseconds / Math.Max(1, pairs)} ms par paire ; mesures " + string.Join(", ", bars.Select(z => $"{z.Key}x{z.Value}")) + $" ; {loops} boucles, {echoes} échos ; accord {harmony / played.Count:0.00}");
         }
         foreach (var (m, x) in clips.OrderBy(c => c.Key))
         {
@@ -62,7 +64,7 @@ static class DjTest
         return 0;
     }
     /// <summary>Juge séparé du mélangeur : volume dans quatre bandes, tiers par tiers. Aucune étape commune avec Dj.</summary>
-    static (bool ok, double a, double b) Judge(float[] x, float[] y, int n, double beat, int shift)
+    internal static (bool ok, double a, double b) Judge(float[] x, float[] y, int n, double beat, int shift)
     {
         const int H = 144; int c = (n - Math.Abs(shift)) / H, r = (int)(beat * .6 / H); var bands = new[] { (30.0, 150.0), (150, 450), (450, 2200), (2200, 9000) };
         float[][] Env(float[] p, int from) => bands.Select(z =>

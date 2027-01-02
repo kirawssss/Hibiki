@@ -24,7 +24,22 @@ public sealed class StreamCache
     // Sur téléphone, deux façons de se connecter à YouTube : celle de .NET, puis celle du système si la première échoue.
     static readonly HttpClient System = OperatingSystem.IsWindows() ? Media : new() { Timeout = Timeout.InfiniteTimeSpan };
     YoutubeClient _yt = NewClient(0);
-    internal static YoutubeClient NewClient(int again) => OperatingSystem.IsWindows() || again % 2 == 1 ? new() : new(new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), AutomaticDecompression = DecompressionMethods.All }));
+    /// <summary>Chaque client est un nouveau « visiteur » pour YouTube, sans rien de l'ancien.</summary>
+    internal static YoutubeClient NewClient(int again)
+    {
+        HttpMessageHandler h; if (OperatingSystem.IsWindows() || again % 2 == 0) h = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), AutomaticDecompression = DecompressionMethods.All, UseCookies = false };
+        else { var own = new HttpClientHandler(); try { own.UseCookies = false; } catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { } h = own; }
+        return new(new HttpClient(new Guard(h)));
+    }
+    /// <summary>YouTube refuse parfois un visiteur : tous ses titres répondent 403, quoi qu'on demande. Inutile d'insister, il faut en changer.</summary>
+    sealed class Refused() : Exception("YouTube a refusé cette session (403)");
+    sealed class Guard(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct) { var r = await base.SendAsync(q, ct).ConfigureAwait(false); if (r.StatusCode != HttpStatusCode.Forbidden) return r; r.Dispose(); throw new Refused(); }
+    }
+    static bool IsRefusal(Exception e) => e is Refused || e.InnerException is Refused || e.Message.Contains("not a bot", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Change de visiteur, sauf si un autre titre vient déjà de le faire.</summary>
+    void Renew(YoutubeClient used, int again) => Interlocked.CompareExchange(ref _yt, NewClient(again), used);
     internal static HttpClient Route(int tries) => tries % 2 == 0 ? Media : System;
     readonly ConcurrentDictionary<string, Lazy<Task<Source>>> _sources = new();
     readonly Dictionary<string, (Lazy<Task<TrackData>> data, CancellationTokenSource stop)> _open = new();
@@ -82,10 +97,10 @@ public sealed class StreamCache
 
     async Task<Source> Lookup(string id, int again = 0)
     {
-        try
+        var yt = _yt; try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 12 : 30));
-            var m = await _yt.Videos.Streams.GetManifestAsync(id, cts.Token).ConfigureAwait(false);
+            var m = await yt.Videos.Streams.GetManifestAsync(id, cts.Token).ConfigureAwait(false);
             // Certaines vidéos ont des pistes doublées : la piste d'origine passe d'abord.
             var s = m.GetAudioOnlyStreams().Where(x => x.AudioCodec == "opus")
                 .OrderByDescending(x => x.IsAudioLanguageDefault ?? true).ThenByDescending(x => x.Bitrate.BitsPerSecond).FirstOrDefault()
@@ -94,13 +109,17 @@ public sealed class StreamCache
         }
         catch (Exception e)
         {
+            if (IsRefusal(e) && again < 4)
+            {
+                Log.Write($"Flux {id}, visiteur refusé, essai {again + 1}"); Renew(yt, again / 2); await Task.Delay(150 * (again + 1)).ConfigureAwait(false); return await Lookup(id, again + 1).ConfigureAwait(false);
+            }
             if (!OperatingSystem.IsWindows())
             {
-                // Sur téléphone, pas de yt-dlp en secours : un refus passager mérite deux autres essais, avec une session neuve.
+                // Sur téléphone, pas de yt-dlp en secours : un échec passager mérite deux autres essais, avec une session neuve.
                 Log.Write($"Flux {id}, essai {again + 1}", e);
                 if (again >= 2 || e is InvalidOperationException or YoutubeExplode.Exceptions.VideoUnavailableException) throw; // pas de piste lisible : on passe tout de suite à une autre version
                 await Task.Delay(again == 0 ? 700 : 2000).ConfigureAwait(false);
-                _yt = NewClient(again + 1);
+                Renew(yt, again + 1);
                 return await Lookup(id, again + 1).ConfigureAwait(false);
             }
             Log.Write($"Flux {id}, essai avec yt-dlp", e);
@@ -228,6 +247,7 @@ public sealed class StreamCache
                 if (stop.IsCancellationRequested) { d.Fail(e); return; }
                 if (++tries > 3) { Log.Write("Téléchargement de " + d.Id, e); d.Fail(e); return; }
                 Log.Write($"Téléchargement de {d.Id} repris à {at * 100L / d.Buffer.Length} %, essai {tries}", e);
+                if (e is HttpRequestException { StatusCode: HttpStatusCode.Forbidden }) Renew(_yt, 0);
                 await Task.Delay(300 * tries).ConfigureAwait(false);
                 try
                 {

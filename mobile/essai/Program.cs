@@ -1,4 +1,4 @@
-// Parcours de l'appli mobile sur PC, sans écran ni son : captures et vérifications. essai.exe DOSSIER
+// Parcours de l'appli mobile sur PC, sans écran ni son : captures et vérifications. essai.exe DOSSIER [dj]
 using System; using System.Diagnostics; using System.IO; using System.Linq; using System.Threading; using System.Threading.Tasks;
 using Avalonia; using Avalonia.Controls; using Avalonia.Headless; using Avalonia.Input; using Avalonia.Threading; using Avalonia.VisualTree;
 using Hibiki; using Hibiki.Core; using Hibiki.UI;
@@ -18,6 +18,19 @@ await ses.Dispatch(async () =>
     var p = Hub.Player;
     try
     {
+        if (args.Length > 1 && args[1] == "dj")
+        {
+            // Mode DJ : d'abord économe (un seul titre préparé), puis en Wi-Fi.
+            var faux = (Faux)Device.It; var st = Hub.Store; st.Settings.Autoplay = false; st.Settings.Shuffle = false; st.Settings.Repeat = 0; st.Settings.DjWhere = 0; st.Settings.DjMoves = 63; p.SetDj(false); await Wait(3);
+            sh.Query("daft punk one more time"); await Until(() => sh.GetVisualDescendants().OfType<RowView>().Any(), 12); var seed = (await YtMusic.Radio("FGBhQbmPwH8")).DistinctBy(t => t.Id).Take(9).ToList(); var order = seed.Select(t => t.Id).ToList(); var known = order.Where(Hub.Cache.Compared).ToHashSet();
+            faux.Limite = true; p.Play(seed, 0, false); await Until(() => !p.Loading && p.Position > .5, 25); sh.Full.Open(); await Wait(.8); int before = Directory.GetFiles(Hub.Cache.Dir, "*.webm").Length; bool barHidden = !sh.Full.GetVisualDescendants().OfType<DjBar>().Any(b => b.IsEffectivelyVisible);
+            await Tap("Mode DJ"); await Wait(.6); await Shot("20-dj-arret"); var flip = sh.GetVisualDescendants().OfType<ToggleSwitch>().Last(); await Tap("Mode DJ"); Ok("un bouton allume le mode DJ", st.Settings.Dj && barHidden); await Until(() => p.Settled, 60); await Shot("21-dj-econome"); int after = Directory.GetFiles(Hub.Cache.Dir, "*.webm").Length;
+            Ok($"en données mobiles, pas de titre en plus ({after - before})", after - before <= 1); Ok("la file ne bouge que pour un titre déjà connu", p.Queue.Select(t => t.Id).SequenceEqual(order) || known.Contains(p.Coming!.Id)); Ok("passage préparé quand même : " + p.DjLine, p.BridgeAt != null);
+            faux.Limite = false; p.SetDjWhere(1); var c0 = Stopwatch.StartNew(); await Wait(1); await Until(() => p.Settled, 90); await Shot("22-dj-reglages"); int got = Directory.GetFiles(Hub.Cache.Dir, "*.webm").Length - after; Ok($"en Wi-Fi, trois titres d'avance au plus ({got}) : {p.DjLine}, {c0.Elapsed.TotalSeconds:0} s", got <= 3 && p.BridgeAt != null); sh.Sheet.Close(); await Wait(.5); await Shot("23-dj-lecture"); Ok("le titre suivant est annoncé", sh.Full.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == "Ensuite : " + p.Coming!.Title));
+            p.Seek(50); await Wait(1.5); await Until(() => p.Settled, 30); var cur = p.Current; var next = p.Coming; await Tap("Enchaîner maintenant"); Ok("enchaîner : " + p.DjLine, p.Mixing); var c1 = Stopwatch.StartNew(); Ok("le titre annoncé arrive", await Until(() => p.Current != cur, 25) && p.Current!.Id == next!.Id); Ok($"sans coupure ({c1.Elapsed.TotalSeconds:0.0} s, {Player.Name(p.LastMove)})", p.LastMove != Hibiki.Audio.Moves.None && !p.Loading);
+            await Until(() => p.Settled, 60); await Tap("File d'attente"); await Wait(.6); await Shot("24-dj-file"); Ok("compatibilité dans la file", sh.Full.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.EndsWith(" %") == true && t.Text.Contains('•')));
+            w.Width = 360; w.Height = 640; await Wait(.6); await Tap("File d'attente"); await Shot("25-dj-petit"); p.SetDj(false); await Wait(.3); Ok("arrêt", p.BridgeAt == null); Hub.Flush(); w.Close(); return 0;
+        }
         await Wait(5); await Shot("01-accueil");
         await Tap("Recherche"); await Shot("02-recherche"); sh.Query("daft punk"); await Until(() => sh.GetVisualDescendants().OfType<RowView>().Any(), 12); await Wait(3); await Shot("03-resultats"); Ok("recherche", sh.GetVisualDescendants().OfType<RowView>().Count() > 3);
         var row = sh.GetVisualDescendants().OfType<RowView>().First(); var at = Mid(row) - new Point(80, 0); w.MouseDown(at, MouseButton.Left); await Wait(.05); w.MouseUp(at, MouseButton.Left); Ok("toucher un titre lance la lecture", await Until(() => !p.Loading && p.Position > .3, 25)); await Shot("04-mini");
@@ -27,7 +40,7 @@ await ses.Dispatch(async () =>
         await Tap("File d'attente"); var was = p.Current; await Drag(new(330, 260), new(90, 265)); Ok("glisser la pochette change de titre", await Until(() => p.Current != was, 3)); await Drag(new(200, 200), new(205, 560)); Ok("glisser vers le bas ferme la lecture", !sh.Full.IsOpen); await Wait(.4);
         var mini = Mid(sh.Mini) + new Point(-40, 8); await Drag(mini, mini - new Point(0, 190)); Ok("glisser le mini-lecteur vers le haut l'ouvre", sh.Full.IsOpen); Ok("retour ferme la lecture", sh.Back() && !sh.Full.IsOpen); await Wait(.4);
         Sheets.Track(p.Current!); await Shot("08-options"); sh.Sheet.Close(); await Wait(.4); await Tap("Pour toi"); await Wait(4); await Shot("09-pour-toi");
-        foreach (var x in (await YtMusic.Radio(p.Current!.Id)).Take(4)) if (!Hub.Store.IsLiked(x.Id)) Hub.Store.ToggleLike(x); await Hub.Taste.Refresh(true); await Wait(.5); foreach (var k in new[] { Choice.Never, Choice.Surprise }) { var nk = k == Choice.Never ? "Jamais écoutés" : "Surprends-moi"; Named(nk)?.BringIntoView(); await Wait(.3); await Tap(nk); await Wait(1.5); Ok("pour toi : " + k, Hub.Taste.M.Others.TryGetValue(k, out var sel) && sel.At > DateTime.UtcNow.AddMinutes(-5) && sel.Tracks.Count >= 8); if (k == Choice.Never) await Shot("09b-jamais"); else await Shot("09e-surprise"); }
+        foreach (var x in (await YtMusic.Radio(p.Current!.Id)).Take(4)) if (!Hub.Store.IsLiked(x.Id)) Hub.Store.ToggleLike(x); await Hub.Taste.Refresh(true); await Wait(.5); foreach (var k in new[] { Choice.Never, Choice.Surprise }) { var nk = k == Choice.Never ? "Jamais écoutés" : "Surprends-moi"; Named(nk)?.BringIntoView(); await Wait(.3); await Tap(nk); await Wait(1.5); Ok("pour toi : " + k, Hub.Taste.M.Others.TryGetValue(k, out var sel) && sel.Tracks.Count >= 8); if (k == Choice.Never) await Shot("09b-jamais"); else await Shot("09e-surprise"); }
         p.ResetFx(); p.SetStyle(5); p.SetFx(1.5, .85, .4); Sheets.Effects(); await Wait(.5); await Shot("09c-effets"); await Tap("Punch"); Ok("style de basses", Hub.Engine.BassStyle == 2); p.SavePreset("Ma nuit"); await Wait(.2); Ok("effet enregistré affiché", Named("Ma nuit") != null); p.ResetFx(); await Wait(.3); await Tap("Ma nuit"); Ok("effet remis d'un toucher", Hub.Engine.Bass == 1.5 && Hub.Engine.BassStyle == 2 && Hub.Engine.Speed == .85); await Shot("09d-effets-perso"); sh.Sheet.Close(); await Wait(.4); p.ResetFx();
         var l = new Playlist { Name = "Soirée", Tracks = Hub.Taste.M.Mix.Take(6).Select(t => t.Mine()).ToList() }; Hub.Store.M.Playlists.Add(l); Hub.Store.Save(true); await Tap("Bibliothèque"); await Shot("10-bibliotheque"); sh.GoList(l); await Wait(.6); await Shot("11-playlist");
         sh.OpenCard(new Card { Kind = CardKind.Album, Id = "MPREb_K8qWMWVqXGi", Title = "Random Access Memories" }); await Wait(3.5); await Shot("12-album"); sh.Back(); sh.Back();
@@ -48,6 +61,7 @@ static class Boot { public static AppBuilder BuildAvaloniaApp() => AppBuilder.Co
 /// <summary>Faux téléphone : consomme le son en temps réel sans le jouer.</summary>
 sealed class Faux : Device
 {
+    public bool Limite; public override bool Metered => Limite;
     string _icon = Icons.Default; public override string Icon => _icon; public override Task<bool> SetIcon(string key) { _icon = key; return Task.FromResult(true); }
     public override IDisposable OpenSound(Hibiki.Audio.Engine e) => new Sortie(e);
     sealed class Sortie : IDisposable { bool _stop; public Sortie(Hibiki.Audio.Engine e) => new Thread(() => { var b = new float[960]; var c = Stopwatch.StartNew(); long n = 0; while (!_stop) { while (n < c.ElapsedMilliseconds / 10) { e.Mix(b); n++; } Thread.Sleep(4); } }) { IsBackground = true }.Start(); public void Dispose() => _stop = true; }

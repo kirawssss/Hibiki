@@ -26,6 +26,8 @@ public static class Hub
         Cache = new StreamCache { LimitGb = () => S.CacheGb }; Engine = new Engine(silent); Player = new Player(Store, Cache, Engine, ui); Offline = new Offline(Store, Cache, ui) { MayFetch = () => !S.WifiOnly || !Device.It.Metered };
         YtMusic.Blocked = () => Offline.Active; Player.Offline = () => Offline.Active; Player.Usable = t => !Offline.Active || Cache.OnDisk(t.Id);
         Taste = new Taste(Store, id => YtMusic.Radio(id)) { Usable = t => Player.Usable(t), Offline = () => Offline.Active }; Player.Taste = Taste;
+        // Mode DJ sur téléphone : peu de titres d'avance, et aucun en données mobiles ou en économie d'énergie.
+        Player.Ahead = 3; Player.Lead = 2.5; Player.MayCompare = () => !Device.It.Metered && !Device.It.Saving;
         Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += _ => ui.BeginInvoke(Offline.Resume);
         Device.It.Attach(Player); ui.BeginInvoke(() => { Offline.Start(); _ = Task.Run(Images.TrimDisk); if (!silent) _ = Task.Run(LookForUpdate); });
     }

@@ -9,9 +9,13 @@ namespace Hibiki.Core;
 /// <summary>Mode DJ : choisit dans la file le titre qui s'enchaîne le mieux, puis prépare le passage.</summary>
 public sealed partial class Player
 {
-    const int Pool = 10, Fetch = 8;
+    const int Pool = 10;
     readonly Dictionary<(string a, string b), Blend> _blends = new(); readonly Dictionary<(string a, string b), List<Blend>> _places = new(); Bridge? _bridge;
-    /// <summary>Faux quand il ne faut pas télécharger de titres en plus (données mobiles).</summary>
+    /// <summary>Titres téléchargés d'avance, au plus, pour choisir la suite.</summary>
+    public int Ahead { get; set; } = 8;
+    /// <summary>Avance prise par « Enchaîner maintenant », en secondes : le temps de préparer le son.</summary>
+    public double Lead { get; set; } = 1.5;
+    /// <summary>Faux quand il ne faut pas télécharger de titres en plus (données mobiles, économie d'énergie) : seul le suivant est alors préparé.</summary>
     public Func<bool> MayCompare { get; set; } = () => true;
 
     /// <summary>Compatibilité avec le titre en cours, de 0 à 100, ou null si on ne l'a pas encore comparé.</summary>
@@ -20,6 +24,10 @@ public sealed partial class Player
     /// <summary>Instant du titre en cours où commence le passage préparé.</summary>
     public double? BridgeAt => S.Dj && _bridge is { } b && b.A == Current?.Id ? b.OutAt / (double)TrackData.Rate : null;
     /// <summary>Le geste préparé vers le titre suivant, ou null.</summary>
+    /// <summary>Le titre qui vient ensuite, tel que la file est rangée maintenant.</summary>
+    public Track? Coming => Following() is >= 0 and var i && i < Queue.Count ? Queue[i] : null;
+    /// <summary>Ce que le mode DJ prépare, en une ligne.</summary>
+    public string DjLine => S.Repeat == 2 ? "En attente : ce titre est répété" : Mixing ? "Ça part au prochain temps fort…" : BridgeAt is { } at ? $"{Name(NextMove!.Value)} à {(int)at / 60}:{(int)at % 60:00}" : Settled ? "Simple fondu à la fin du titre" : MayCompare() ? "Compare les titres à venir…" : "Prépare le passage…";
     public Moves? NextMove => BridgeAt != null ? _bridge!.Style : null;
     public static string Name(Moves m) => m switch { Moves.Mix => "Mélange calé", Moves.Filter => "Filtre", Moves.Cut => "Coupe franche", Moves.Echo => "Écho", Moves.Roll => "Boucle", Moves.Brake => "Freinage", _ => "Fondu" };
     public static string Help(Moves m) => m switch { Moves.Mix => "Les deux titres jouent ensemble, battements calés", Moves.Filter => "Le titre s'amincit pendant que le suivant arrive", Moves.Cut => "Arrêt net, le suivant part sur le temps fort", Moves.Echo => "Le titre s'arrête et rebondit en écho", Moves.Roll => "Le dernier temps tourne en boucle de plus en plus vite", Moves.Brake => "Le titre ralentit comme un vinyle qu'on arrête", _ => "" };
@@ -50,8 +58,7 @@ public sealed partial class Player
             Bridge? g = null; if (here != null && there != null && d.Complete && playing.Complete)
             {
                 float ga = Engine.GainOf(playing), gb = Engine.GainOf(d); var how = How(); double at = Engine.Position;
-                // 1,5 s d'avance : le temps de préparer le son.
-                g = await Task.Run(() => { foreach (var m in Dj.Now(here, there, how, (long)((at + 1.5) * TrackData.Rate))) { var x = Dj.Render(playing, d, m, ga, gb); if (x.Tight) return x; } return null; }); if (v != _nextVer) return;
+                g = await Task.Run(() => { foreach (var m in Dj.Now(here, there, how, (long)((at + Lead) * TrackData.Rate))) { var x = Dj.Render(playing, d, m, ga, gb); if (x.Tight) return x; } return null; }); if (v != _nextVer) return;
             }
             if (g == null || Engine.Position >= g.OutAt / (double)TrackData.Rate - 1.02) { _mixing = false; Next(); return; }
             _bridge = g; _bridgeTo = t; Engine.SetNext(d, t, g); QueueChanged?.Invoke();
@@ -81,8 +88,11 @@ public sealed partial class Player
             // D'abord ce qu'on connaît déjà, puis quelques nouveaux, sans se presser pour ménager YouTube.
             foreach (var t in pool.OrderBy(t => Cache.Compared(t.Id) ? 0 : Cache.OnDisk(t.Id) ? 1 : 2).ToList())
             {
-                bool load = !Cache.Compared(t.Id) && !Cache.OnDisk(t.Id);
-                if (load) { if (!MayCompare() || got >= Fetch || Engine.Duration - Engine.Position < 45) break; if (got++ > 0) { await Task.Delay(1500); if (v != _nextVer) return; } }
+                bool load = !Cache.Compared(t.Id) && !Cache.OnDisk(t.Id), due = ReferenceEquals(t, pool[0]);
+                if (!due && !Cache.Compared(t.Id) && !MayCompare()) continue;
+                // YouTube peut être lent : un premier passage est prêt avant d'aller chercher mieux.
+                if (load && _bridge == null && _blends.Values.Any(m => m.Ready) && !await Choose(true)) return;
+                if (load) { if (got >= Ahead || Engine.Duration - Engine.Position < 45) break; if (got++ > 0) { await Task.Delay(1500); if (v != _nextVer) return; } }
                 if (!_blends.ContainsKey((cur.Id, t.Id)))
                 {
                     DjInfo? there = null; try { there = await Cache.Edges(t); } catch (Exception e) { Log.Write("Comparaison de " + t.Id, e); if (e is System.Net.Http.HttpRequestException) { if (v != _nextVer) return; break; } }
@@ -90,30 +100,35 @@ public sealed partial class Player
                     var m = Mine(cur, t, here, there, await Task.Run(() => Dj.Places(here, there, how))); if (v != _nextVer) return; _blends[(cur.Id, t.Id)] = m[0]; _places[(cur.Id, t.Id)] = m; if (load) QueueChanged?.Invoke();
                 }
             }
+            await Choose(false);
             double Rank(Track t, int i) => _blends[(cur.Id, t.Id)].Rank - i * .8 - (Same(cur, t) ? 200 : Taste.Artists(cur).Intersect(Taste.Artists(t)).Any() ? 12 : 0);
-            var skip = new HashSet<string>(); Track? best = null; Bridge? bridge = null; TrackData? d = null;
-            // Du meilleur au moins bon, jusqu'à un titre dont les battements tombent vraiment ensemble ; sinon le meilleur, en fondu.
-            for (int go = 0; go < 7 && bridge == null; go++)
+            async Task<bool> Choose(bool early)
             {
-                bool Try(Track t) => go < 6 && !skip.Contains(t.Id) && _places[(cur.Id, t.Id)].Any(m => m.Ready) && !Same(cur, t);
-                var top = pool.Select((t, i) => (t, i)).Where(x => _blends.ContainsKey((cur.Id, x.t.Id))).OrderByDescending(x => Try(x.t)).ThenByDescending(x => Rank(x.t, x.i)).Select(x => x.t).FirstOrDefault(); if (top == null) return;
-                best = top; var mix = _blends[(cur.Id, top.Id)]; d = await Cache.Open(top); for (int k = 0; k < 80 && d.Analysis == null; k++) await Task.Delay(100); if (v != _nextVer || Engine.Current is not { } playing || playing.Id != cur.Id) return;
-                if (!Try(top) || !playing.Complete || playing.Error != null) break; if (!d.Complete || d.Error != null) { skip.Add(top.Id); continue; }
-                if (_bridge is { } old && old.A == cur.Id && old.B == top.Id && Engine.Position < old.OutAt / (double)TrackData.Rate - 1.02) { bridge = old; break; }
-                float ga = Engine.GainOf(playing), gb = Engine.GainOf(d); var spots = _places[(cur.Id, top.Id)]; double after = Engine.Position + 3;
-                // L'auditeur a avancé plus loin que prévu : on cherche de nouveaux endroits dans ce qui reste.
-                if (!spots.Any(m => m.Ready && m.From / (double)TrackData.Rate >= after) && Cache.Compared(top.Id) && await Cache.Edges(top) is { } there) { spots = await Task.Run(() => Dj.Places(here, there, how with { After = (long)(after * TrackData.Rate) })); if (v != _nextVer) return; }
-                var g = await Task.Run(() => Dj.Join(playing, d, spots, ga, gb, after)); if (v != _nextVer || Engine.Current?.Id != cur.Id) return;
-                if (g is { } ok) { bridge = ok.g; _blends[(cur.Id, top.Id)] = ok.m; } else
+                var skip = new HashSet<string>(); Track? best = null; Bridge? bridge = null; TrackData? d = null;
+                // Du meilleur au moins bon, jusqu'à un titre dont les battements tombent vraiment ensemble ; sinon le meilleur, en fondu.
+                for (int go = 0; go < 7 && bridge == null; go++)
                 {
-                    // Trop tard pour ces endroits : le titre reste bon pour une autre fois. Sinon, ses battements ne collent pas.
-                    skip.Add(top.Id); if (!spots.Any(m => (m.Ready) && m.From / (double)TrackData.Rate < after)) { _places[(cur.Id, top.Id)] = new(); _blends[(cur.Id, top.Id)] = mix with { Synced = false, Calm = false, Style = Moves.None, Score = mix.Score / 2, Rank = mix.Rank / 2 }; }
+                    bool Try(Track t) => go < 6 && !skip.Contains(t.Id) && _places[(cur.Id, t.Id)].Any(m => m.Ready) && !Same(cur, t);
+                    var top = pool.Select((t, i) => (t, i)).Where(x => _blends.ContainsKey((cur.Id, x.t.Id))).OrderByDescending(x => Try(x.t)).ThenByDescending(x => Rank(x.t, x.i)).Select(x => x.t).FirstOrDefault(); if (top == null) return true;
+                    best = top; var mix = _blends[(cur.Id, top.Id)]; d = await Cache.Open(top); for (int k = 0; k < 80 && d.Analysis == null; k++) await Task.Delay(100); if (v != _nextVer || Engine.Current is not { } playing || playing.Id != cur.Id) return false;
+                    if (!Try(top) || !playing.Complete || playing.Error != null) break; if (!d.Complete || d.Error != null) { skip.Add(top.Id); continue; }
+                    if (_bridge is { } old && old.A == cur.Id && old.B == top.Id && Engine.Position < old.OutAt / (double)TrackData.Rate - 1.02) { bridge = old; break; }
+                    float ga = Engine.GainOf(playing), gb = Engine.GainOf(d); var spots = _places[(cur.Id, top.Id)]; double after = Engine.Position + 3;
+                    // L'auditeur a avancé plus loin que prévu : on cherche de nouveaux endroits dans ce qui reste.
+                    if (!spots.Any(m => m.Ready && m.From / (double)TrackData.Rate >= after) && Cache.Compared(top.Id) && await Cache.Edges(top) is { } there) { spots = await Task.Run(() => Dj.Places(here, there, how with { After = (long)(after * TrackData.Rate) })); if (v != _nextVer) return false; }
+                    var g = await Task.Run(() => Dj.Join(playing, d, spots, ga, gb, after)); if (v != _nextVer || Engine.Current?.Id != cur.Id) return false;
+                    if (g is { } ok) { bridge = ok.g; _blends[(cur.Id, top.Id)] = ok.m; } else
+                    {
+                        // Trop tard pour ces endroits : le titre reste bon pour une autre fois. Sinon, ses battements ne collent pas.
+                        skip.Add(top.Id); if (!spots.Any(m => (m.Ready) && m.From / (double)TrackData.Rate < after)) { _places[(cur.Id, top.Id)] = new(); _blends[(cur.Id, top.Id)] = mix with { Synced = false, Calm = false, Style = Moves.None, Score = mix.Score / 2, Rank = mix.Rank / 2 }; }
+                    }
                 }
+                if (best == null || d == null) return true; if (bridge != null && Engine.Position >= bridge.OutAt / (double)TrackData.Rate - 1.02) bridge = null;
+                int from = Queue.FindIndex(Index + 1, t => ReferenceEquals(t, best)); if (from < 0) return false; if (early && bridge == null) return true;
+                if (bridge == null && BridgeAt is { } kept && Engine.Position < kept - 1.02) return true; // le passage déjà prêt vaut mieux qu'un fondu
+                if (from != Index + 1 && _pending == 0) { Queue.RemoveAt(from); Queue.Insert(Index + 1, best); SaveQueue(); }
+                _bridge = bridge; _bridgeTo = best; Engine.SetNext(d, best, bridge); QueueChanged?.Invoke(); return true;
             }
-            if (best == null || d == null) return; if (bridge != null && Engine.Position >= bridge.OutAt / (double)TrackData.Rate - 1.02) bridge = null;
-            int from = Queue.FindIndex(Index + 1, t => ReferenceEquals(t, best)); if (from < 0) return;
-            if (from != Index + 1 && _pending == 0) { Queue.RemoveAt(from); Queue.Insert(Index + 1, best); SaveQueue(); }
-            _bridge = bridge; _bridgeTo = best; Engine.SetNext(d, best, bridge); QueueChanged?.Invoke();
         }
         catch (Exception e) { Log.Write("Mode DJ", e); }
         finally { if (v == _nextVer) { Settled = true; if (_bridge == null) QueueChanged?.Invoke(); } }

@@ -54,6 +54,8 @@ namespace Hibiki
         public virtual bool Online => true;
         /// <summary>Vrai en données mobiles.</summary>
         public virtual bool Metered => false;
+        /// <summary>Vrai quand le téléphone est en économie d'énergie.</summary>
+        public virtual bool Saving => false;
         /// <summary>Nom de l'icône actuelle, parmi <see cref="Icons.All"/>.</summary>
         public virtual string Icon => Icons.Default;
         public virtual Task<bool> SetIcon(string key) => Task.FromResult(false);

@@ -52,6 +52,7 @@ public sealed class Sheets : Panel
     {
         var s = new StackPanel(); s.Children.Add(Title("Ajouter une playlist", "")); s.Children.Add(Item(Ico.Add, "Nouvelle playlist", () => Ask("Nouvelle playlist", "Nom de la playlist", "", "Créer", n => { var l = new Playlist { Name = n }; Hub.Store.M.Playlists.Insert(0, l); Hub.Store.Save(true); W.GoList(l); }), keep: true)); s.Children.Add(Item(Ico.Link, "Importer de Spotify ou YouTube", () => Ask("Importer une playlist", "Un ou plusieurs liens de playlists publiques", "", "Importer", u => _ = W.Import(u), 6000), keep: true)); s.Children.Add(Item(Ico.Download, "Importer un fichier (Spotify ou Hibiki)", W.PickImport)); W.Sheet.Show(s);
     }
+    public static void Dj() => W.Sheet.Show(Ui.Stack(0, Title("Mode DJ", ""), new DjPanel().M(24, 0, 24, 10)));
     public static void Effects() => W.Sheet.Show(Ui.Stack(0, Title("Effets", ""), new FxPanel(true).M(24, 0, 24, 10)));
     public static void Sleep()
     {
