@@ -112,4 +112,8 @@ public sealed class Settings
     /// <summary>Téléphone : ne télécharger la musique hors ligne qu'en Wi-Fi.</summary>
     public bool WifiOnly { get; set; } = true;
     public double[] Eq { get; set; } = new double[10];
+    /// <summary>Effets du lecteur (voir Hibiki.Audio.Fx) : 1 = 100 % de basses, 1 = vitesse normale, 0 à 1 de réverbération.</summary>
+    public double BassBoost { get; set; }
+    public double Speed { get; set; } = 1;
+    public double Reverb { get; set; }
 }

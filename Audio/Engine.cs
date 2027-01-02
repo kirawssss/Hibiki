@@ -160,56 +160,14 @@ public sealed partial class Engine : IDisposable
     {
         o.Clear();
         int frames = o.Length / 2;
-        object? advanced = null; bool didAdvance = false, ended = false;
+        object? advanced; bool didAdvance, ended;
         lock (_l)
         {
             // En pause, le son baisse en 120 ms puis tout se fige.
             if (!_playing && _master <= 0) return;
-            int done = 0;
-            while (done < frames)
-            {
-                int k = frames - done;
-                if (_cur is { } c)
-                {
-                    long end = End(c), left = end - c.Pos;
-                    if (_next is { } nx && (nx.Count > 0 || nx.Eof))
-                    {
-                        if (nx.Pre is { } pre)
-                        {
-                            // Le passage contient déjà les deux morceaux : on y entre pile au bon échantillon.
-                            long wait = pre.OutAt - c.Pos;
-                            if (wait <= 0 || (c.Eof && c.Count == 0))
-                            {
-                                FadeOut(c, Rate / 50); c.Straight = nx.Straight = true; nx.FadeLen = Rate / 50; _cur = nx; _next = null; _endSent = false; advanced = nx.Tag; didAdvance = true; continue;
-                            }
-                            k = (int)Math.Min(k, wait);
-                            goto mix;
-                        }
-                        long fade = Math.Min((long)(Crossfade * Rate), Math.Min(Len(c) / 3, Len(nx) / 3));
-                        if (left <= fade || (c.Eof && c.Count == 0))
-                        {
-                            long real = Math.Max(0, Math.Min(fade, left));
-                            if (real > 0) { FadeOut(c, real); nx.FadeLen = real; } else Close(c);
-                            _cur = nx; _next = null; _endSent = false;
-                            advanced = nx.Tag; didAdvance = true;
-                            continue;
-                        }
-                        k = (int)Math.Min(k, left - fade);
-                    }
-                    else if (c.Eof && c.Count == 0 && !_endSent) { _endSent = true; ended = true; }
-                }
-                mix:
-                var part = o.Slice(done * 2, k * 2);
-                for (int i = _out.Count - 1; i >= 0; i--)
-                {
-                    Add(_out[i], part);
-                    if (_out[i].FadePos >= _out[i].FadeLen || (_out[i].Eof && _out[i].Count == 0)) { Close(_out[i]); _out.RemoveAt(i); }
-                }
-                if (_cur != null) Add(_cur, part);
-                done += k;
-            }
+            _moved = _over = false; Turn(o); advanced = _movedTo; didAdvance = _moved; ended = _over; _movedTo = null;
             float target = _playing ? 1 : 0, step = 1f / (Rate * _ramp);
-            if (_eqOn) Equalize(o);
+            if (_eqOn) Equalize(o); Boost(o); Room(o);
             for (int i = 0; i < frames; i++)
             {
                 _master = target > _master ? Math.Min(1, _master + step) : Math.Max(0, _master - step);
@@ -224,6 +182,56 @@ public sealed partial class Engine : IDisposable
         _work.Set();
         if (didAdvance) ThreadPool.QueueUserWorkItem(_ => Advanced?.Invoke(advanced));
         if (ended) ThreadPool.QueueUserWorkItem(_ => Ended?.Invoke());
+    }
+
+    object? _movedTo; bool _moved, _over;
+
+    /// <summary>Additionne les platines à leur vitesse normale et fait les enchaînements.</summary>
+    void Blend(Span<float> o)
+    {
+        int frames = o.Length / 2, done = 0;
+        while (done < frames)
+        {
+            int k = frames - done;
+            if (_cur is { } c)
+            {
+                long end = End(c), left = end - c.Pos;
+                if (_next is { } nx && (nx.Count > 0 || nx.Eof))
+                {
+                    if (nx.Pre is { } pre)
+                    {
+                        // Le passage contient déjà les deux morceaux : on y entre pile au bon échantillon.
+                        long wait = pre.OutAt - c.Pos;
+                        if (wait <= 0 || (c.Eof && c.Count == 0))
+                        {
+                            FadeOut(c, Rate / 50); c.Straight = nx.Straight = true; nx.FadeLen = Rate / 50; _cur = nx; _next = null; _endSent = false; _movedTo = nx.Tag; _moved = true; continue;
+                        }
+                        k = (int)Math.Min(k, wait);
+                        goto mix;
+                    }
+                    long fade = Math.Min((long)(Crossfade * Rate), Math.Min(Len(c) / 3, Len(nx) / 3));
+                    if (left <= fade || (c.Eof && c.Count == 0))
+                    {
+                        long real = Math.Max(0, Math.Min(fade, left));
+                        if (real > 0) { FadeOut(c, real); nx.FadeLen = real; } else Close(c);
+                        _cur = nx; _next = null; _endSent = false;
+                        _movedTo = nx.Tag; _moved = true;
+                        continue;
+                    }
+                    k = (int)Math.Min(k, left - fade);
+                }
+                else if (c.Eof && c.Count == 0 && !_endSent) { _endSent = true; _over = true; }
+            }
+            mix:
+            var part = o.Slice(done * 2, k * 2);
+            for (int i = _out.Count - 1; i >= 0; i--)
+            {
+                Add(_out[i], part);
+                if (_out[i].FadePos >= _out[i].FadeLen || (_out[i].Eof && _out[i].Count == 0)) { Close(_out[i]); _out.RemoveAt(i); }
+            }
+            if (_cur != null) Add(_cur, part);
+            done += k;
+        }
     }
 
     // ---- égaliseur : dix filtres en cloche ----

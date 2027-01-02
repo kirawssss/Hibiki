@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using Android.App;
@@ -183,7 +183,7 @@ public sealed class LectureService : Service
         var etat = new PlaybackState.Builder();
         etat.SetActions(PlaybackState.ActionPlay | PlaybackState.ActionPause | PlaybackState.ActionPlayPause |
             PlaybackState.ActionSkipToPrevious | PlaybackState.ActionSkipToNext | PlaybackState.ActionSeekTo | PlaybackState.ActionStop);
-        etat.SetState(code, (long)(P.Position * 1000), code == PlaybackStateCode.Playing ? 1f : 0f, SystemClock.ElapsedRealtime());
+        etat.SetState(code, (long)(P.Position * 1000), code == PlaybackStateCode.Playing ? (float)P.Engine.Speed : 0f, SystemClock.ElapsedRealtime());
         session.SetPlaybackState(etat.Build());
         if (P.WantPlay) ui.PostDelayed(Etat, 2000);
     }

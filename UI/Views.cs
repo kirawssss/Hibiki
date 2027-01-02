@@ -55,6 +55,7 @@ public static class Covers
 }
 public sealed record QueueItem(Track T, int Index, bool Now, int? Fit = null, string? Tag = null);
 public sealed record MixBlock;
+public sealed record ImportBlock;
 public sealed record DjSwitch;
 
 /// <summary>Page défilante virtualisée.</summary>
@@ -266,7 +267,7 @@ public sealed class BlockView : ContentControl
 
     static FrameworkElement Build(object o) => o switch
     {
-        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), MixBlock => new MixView(), DjSwitch => DjView(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
+        Hero h => HeroView(h), Shelf s => ShelfView(s), Section s => SectionView(s), Quick q => QuickView(q), Chips c => ChipsView(c), Note n => NoteView(n), Top t => TopView(t), Bones b => BonesView(b), SettingsBlock => SettingsView.Build(), MixBlock => new MixView(), ImportBlock => new ImportPage(), DjSwitch => DjView(), Feature => FeatureView(), Moods m => MoodsView(m), CardGrid g => GridView(g), Strip => StripView(), ImportBar b => ImportView(b.List), Tools t => ToolsView(t),
         Greeting g => new TextBlock { Text = g.Text, FontSize = 30, FontFamily = Ui.Display, FontWeight = FontWeights.SemiBold, Margin = new(4, 12, 0, 18) }, _ => new Border { Height = 24 }
     };
 

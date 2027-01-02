@@ -50,8 +50,9 @@ public sealed class Sheets : Panel
     }
     public static void NewList()
     {
-        var s = new StackPanel(); s.Children.Add(Title("Ajouter une playlist", "")); s.Children.Add(Item(Ico.Add, "Nouvelle playlist", () => Ask("Nouvelle playlist", "Nom de la playlist", "", "Créer", n => { var l = new Playlist { Name = n }; Hub.Store.M.Playlists.Insert(0, l); Hub.Store.Save(true); W.GoList(l); }), keep: true)); s.Children.Add(Item(Ico.Link, "Importer de Spotify ou YouTube", () => Ask("Importer une playlist", "Lien d'une playlist publique", "", "Importer", u => _ = W.Import(u)), keep: true)); W.Sheet.Show(s);
+        var s = new StackPanel(); s.Children.Add(Title("Ajouter une playlist", "")); s.Children.Add(Item(Ico.Add, "Nouvelle playlist", () => Ask("Nouvelle playlist", "Nom de la playlist", "", "Créer", n => { var l = new Playlist { Name = n }; Hub.Store.M.Playlists.Insert(0, l); Hub.Store.Save(true); W.GoList(l); }), keep: true)); s.Children.Add(Item(Ico.Link, "Importer de Spotify ou YouTube", () => Ask("Importer une playlist", "Lien d'une playlist publique", "", "Importer", u => _ = W.Import(u)), keep: true)); s.Children.Add(Item(Ico.Download, "Importer un fichier Spotify (CSV, JSON, ZIP)", W.PickImport)); W.Sheet.Show(s);
     }
+    public static void Effects() => W.Sheet.Show(Ui.Stack(0, Title("Effets", ""), new FxPanel(true).M(24, 0, 24, 10)));
     public static void Sleep()
     {
         var s = new StackPanel(); s.Children.Add(Title("Arrêter la musique", P.StopAfterTrack ? "Arrêt à la fin du titre" : P.SleepAt is { } z ? $"Arrêt à {z:HH:mm}" : "")); void Add(string t, double v) => s.Children.Add(Item(Ico.Moon, t, () => { P.SetSleep(v); W.Say(v == 0 ? "Minuterie annulée" : v < 0 ? "La musique s'arrêtera à la fin du titre" : $"La musique s'arrêtera à {DateTime.Now.AddMinutes(v):HH:mm}"); }));

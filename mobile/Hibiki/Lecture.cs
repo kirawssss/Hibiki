@@ -51,7 +51,7 @@ public sealed class MiniPlayer : Panel
 public sealed class FullPlayer : Panel
 {
     static Player P => Hub.Player; public Backdrop Back { get; } = new() { Force = .62 }; public bool IsOpen { get; private set; }
-    readonly TranslateTransform _y = new(), _cx = new(); readonly Cover _cover = new(null, 300, 26, 600); readonly Panel _mid = new() { ClipToBounds = true }; readonly TextBlock _t = Ui.Text("", 23, null, FontWeight.Bold), _pos = Ui.Text("0:00", 12.5, Ui.Ink2), _dur = Ui.Text("0:00", 12.5, Ui.Ink2), _from = Ui.Text("", 13, Ui.Ink2, FontWeight.SemiBold); readonly Press _artist, _like, _play, _shuffle, _repeat, _lyrBtn, _queueBtn, _moon; readonly TextBlock _artistText = Ui.Text("", 16, Ui.Ink2); readonly WaveBar _wave = new(); readonly Grid _root = new() { RowDefinitions = new("Auto,*,Auto") }; bool _seeking, _wide; string _view = "cover"; readonly Glyph _playGlyph = new(Ico.Play, 32, Ui.OnAccent);
+    readonly TranslateTransform _y = new(), _cx = new(); readonly Cover _cover = new(null, 300, 26, 600); readonly Panel _mid = new() { ClipToBounds = true }; readonly TextBlock _t = Ui.Text("", 23, null, FontWeight.Bold), _pos = Ui.Text("0:00", 12.5, Ui.Ink2), _dur = Ui.Text("0:00", 12.5, Ui.Ink2), _from = Ui.Text("", 13, Ui.Ink2, FontWeight.SemiBold); readonly Press _artist, _like, _play, _shuffle, _repeat, _lyrBtn, _queueBtn, _moon; readonly TextBlock _artistText = Ui.Text("", 16, Ui.Ink2); readonly WaveBar _wave = new(); readonly TextBlock _fxText = Ui.Text("Effets", 14.5, Ui.Ink2, FontWeight.SemiBold); readonly Press _fx; readonly FxPanel _tall; readonly Grid _root = new() { RowDefinitions = new("Auto,*,Auto") }; bool _seeking, _wide; string _view = "cover"; readonly Glyph _playGlyph = new(Ico.Play, 32, Ui.OnAccent);
 
     public FullPlayer()
     {
@@ -62,11 +62,11 @@ public sealed class FullPlayer : Panel
         _wave.Seeked += P.Seek; _wave.Hovering += s => { _seeking = s != null; if (s != null) _pos.Text = Track.Time(s.Value); };
         _shuffle = Ui.Icon(Ico.Shuffle, "Lecture aléatoire", P.ToggleShuffle); _repeat = Ui.Icon(Ico.Repeat, "Répéter", P.CycleRepeat); _play = new Press(_playGlyph, P.Toggle, .9) { Width = 74, Height = 74, CornerRadius = new(37), Background = Ui.AccentGrad }; _playGlyph.HorizontalAlignment = HorizontalAlignment.Center; _playGlyph.VerticalAlignment = VerticalAlignment.Center;
         var ctl = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto,*,Auto,*,Auto"), Margin = new(0, 8, 0, 6) }; int i = 0; foreach (var b in new[] { _shuffle, Ui.Icon(Ico.Prev, "Précédent", P.Previous, 32, 58), _play, Ui.Icon(Ico.Next, "Suivant", P.Next, 32, 58), _repeat }) { b.VerticalAlignment = VerticalAlignment.Center; ctl.Children.Add(b.At(i)); i += 2; }
-        _lyrBtn = Ui.Icon(Ico.Lyrics, "Paroles", () => View("lyrics")); _queueBtn = Ui.Icon(Ico.List, "File d'attente", () => View("queue")); _moon = Ui.Icon(Ico.Moon, "Minuterie", Sheets.Sleep); var foot = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto") }; foot.Children.Add(_lyrBtn.At(0)); foot.Children.Add(_moon.At(2)); foot.Children.Add(_queueBtn.At(4));
-        var title = Ui.Cols("*,Auto", Ui.Stack(0, _t, _artist), _like); var low = Ui.Stack(2, title, _wave.M(0, 8, 0, 0), Ui.Cols("*,Auto", _pos, _dur), ctl, foot).M(26, 0, 26, 10); low.MaxWidth = 560; _root.Children.Add(low.At(0, 2)); low.VerticalAlignment = VerticalAlignment.Center;
+        _lyrBtn = Ui.Icon(Ico.Lyrics, "Paroles", () => View("lyrics")); _queueBtn = Ui.Icon(Ico.List, "File d'attente", () => View("queue")); _moon = Ui.Icon(Ico.Moon, "Minuterie", Sheets.Sleep); _fx = new Press(_fxText, Sheets.Effects) { Padding = new(14, 0), Height = 46 }; Avalonia.Automation.AutomationProperties.SetName(_fx, "Effets"); _tall = new FxPanel(false); var foot = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto,*,Auto") }; foot.Children.Add(_lyrBtn.At(0)); foot.Children.Add(_moon.At(2)); foot.Children.Add(_fx.At(4)); foot.Children.Add(_queueBtn.At(6));
+        var title = Ui.Cols("*,Auto", Ui.Stack(0, _t, _artist), _like); var low = Ui.Stack(2, title, _wave.M(0, 8, 0, 0), Ui.Cols("*,Auto", _pos, _dur), ctl, _tall, foot).M(26, 0, 26, 10); low.MaxWidth = 560; _root.Children.Add(low.At(0, 2)); low.VerticalAlignment = VerticalAlignment.Center;
         SizeChanged += (_, e) =>
         {
-            // Téléphone couché : pochette à gauche, commandes à droite.
+            _tall.IsVisible = e.NewSize.Height >= 760; // Téléphone couché : pochette à gauche, commandes à droite.
             bool wide = e.NewSize.Width > e.NewSize.Height * 1.15; if (wide == _wide) return; _wide = wide; _root.RowDefinitions = new(wide ? "Auto,*" : "Auto,*,Auto"); _root.ColumnDefinitions = new(wide ? "*,*" : "*"); Grid.SetColumnSpan(head, wide ? 2 : 1); low.At(wide ? 1 : 0, wide ? 1 : 2);
         };
         new Swipe(head, false, d => _y.Y = Math.Max(0, d), EndDown); new Swipe(_cover, false, d => _y.Y = Math.Max(0, d), EndDown); new Swipe(_cover, true, d => { _cx.X = d; _cover.Opacity = 1 - Math.Min(.6, Math.Abs(d) / 500); }, (d, ok) =>
@@ -90,7 +90,7 @@ public sealed class FullPlayer : Panel
     public void State()
     {
         _playGlyph.Data = P.WantPlay ? Ico.Pause : Ico.Play; _play.Opacity = P.Loading ? .7 : 1; Avalonia.Automation.AutomationProperties.SetName(_play, P.WantPlay ? "Pause" : "Lecture"); void Lit(Press b, bool on) => ((Glyph)b.Child!).Fill = on ? Ui.Accent : Ui.Ink2;
-        Lit(_shuffle, Hub.S.Shuffle); Lit(_repeat, Hub.S.Repeat > 0); ((Glyph)_repeat.Child!).Data = Hub.S.Repeat == 2 ? Ico.RepeatOne : Ico.Repeat; Avalonia.Automation.AutomationProperties.SetName(_repeat, new[] { "Répéter : non", "Répéter : toute la file", "Répéter : ce titre" }[Hub.S.Repeat]); Lit(_lyrBtn, _view == "lyrics"); Lit(_queueBtn, _view == "queue"); Lit(_moon, P.SleepAt != null || P.StopAfterTrack);
+        Lit(_shuffle, Hub.S.Shuffle); Lit(_repeat, Hub.S.Repeat > 0); ((Glyph)_repeat.Child!).Data = Hub.S.Repeat == 2 ? Ico.RepeatOne : Ico.Repeat; Avalonia.Automation.AutomationProperties.SetName(_repeat, new[] { "Répéter : non", "Répéter : toute la file", "Répéter : ce titre" }[Hub.S.Repeat]); Lit(_lyrBtn, _view == "lyrics"); Lit(_queueBtn, _view == "queue"); _fxText.Foreground = Hub.S.BassBoost > 0 || Hub.S.Speed != 1 || Hub.S.Reverb > 0 ? Ui.Accent : Ui.Ink2; Lit(_moon, P.SleepAt != null || P.StopAfterTrack);
     }
     public void Progress(double p, double d)
     {

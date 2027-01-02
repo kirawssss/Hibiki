@@ -151,7 +151,7 @@ sealed class Appareil : Device
         {
             Title = t.Title, Artist = t.Artist, AlbumTitle = t.Album, Artwork = _pochette,
             PlaybackDuration = p.Duration, ElapsedPlaybackTime = p.Position,
-            PlaybackRate = p.WantPlay && !p.Loading && p.Engine.Playing ? 1 : 0
+            PlaybackRate = p.WantPlay && !p.Loading && p.Engine.Playing ? p.Engine.Speed : 0
         };
     }
 

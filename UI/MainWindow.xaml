@@ -48,7 +48,7 @@
     <StackPanel x:Name="WinBtns" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,10,0" WindowChrome.IsHitTestVisibleInChrome="True"/>
 
     <Border x:Name="Bar" Style="{StaticResource Panel}" CornerRadius="24" VerticalAlignment="Bottom" Height="92" Margin="12">
-      <Grid Margin="13,0,18,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition Width="1.9*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+      <Grid Margin="13,0,18,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1*"/><ColumnDefinition x:Name="BarMid" Width="1.9*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
         <Grid HorizontalAlignment="Left"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Button x:Name="ArtBtn" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" ToolTip="Ouvrir l'écran de lecture" AutomationProperties.Name="Ouvrir l'écran de lecture"><Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
             <Border x:Name="Art" Width="64" Height="64" CornerRadius="15" ui:Images.Px="120" Background="#14FFFFFF" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin=".5,.5"/></Button>

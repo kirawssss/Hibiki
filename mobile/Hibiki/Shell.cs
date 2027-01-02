@@ -40,12 +40,12 @@ public sealed class Shell : Panel
     {
         base.OnAttachedToVisualTree(e); It = this; var top = TopLevel.GetTopLevel(this)!;
         if (top.InsetsManager is { } im) { im.DisplayEdgeToEdgePreference = true; im.SafeAreaChanged += Insets; Insets(im, null!); } else Inset(new(0, 6, 0, 0)); top.BackRequested += BackKey; if (top.InputPane is { } ip) ip.StateChanged += Keyboard;
-        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer;
+        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.FxChanged += Full.State; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer;
         Mode(); OnTrack(); OnState(); _tick.Start(); Offer();
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer;
+        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.FxChanged -= Full.State; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer;
     }
     // Au tout début, Android donne des marges en pixels : on les relit une fois la taille connue.
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); if (TopLevel.GetTopLevel(this)?.InsetsManager is { } im) Inset(im.SafeAreaPadding); }
@@ -298,7 +298,20 @@ public sealed class Shell : Panel
     {
         if (Importing) { Say("Un import est déjà en cours"); return; } if (Off.Active) { Say("Il faut une connexion pour importer une playlist"); return; } Say("Lecture de la playlist…", stay: true); Playlist l;
         try { l = await Importer.Read(link); } catch (FormatException e) { Say(e.Message); return; } catch (Exception e) { Log.Write("Import", e); Say("Cette playlist n'a pas pu être lue. Réessaie dans un moment."); return; }
-        St.M.Playlists.Insert(0, l); St.Save(true); GoList(l); if (l.Pending.Count == 0) { Say($"{l.Tracks.Count} titres importés"); return; } Say(l.Pending.Count == 100 ? "Spotify ne montre que les 100 premiers titres d'une playlist" : $"Import de {l.Pending.Count} titres. Garde l'appli ouverte."); await Resume(l);
+        St.M.Playlists.Insert(0, l); St.Save(true); GoList(l); if (l.Pending.Count == 0) { Say($"{l.Tracks.Count} titres importés"); return; } Say(l.Pending.Count == 100 ? "Spotify ne montre que les 100 premiers titres. Un fichier permet de tout importer." : $"Import de {l.Pending.Count} titres. Garde l'appli ouverte."); await Resume(l);
+    }
+    public async void PickImport()
+    {
+        try
+        {
+            var got = await TopLevel.GetTopLevel(this)!.StorageProvider.OpenFilePickerAsync(new() { Title = "Fichier à importer", AllowMultiple = false }); if (got.Count == 0) return; using var f = got[0]; await using var s = await f.OpenReadAsync(); await ImportFrom(f.Name, s);
+        }
+        catch (FormatException e) { Say(e.Message); } catch (Exception e) { Log.Write("Import d'un fichier", e); Say("Ce fichier n'a pas pu être lu."); }
+    }
+    public async Task ImportFrom(string name, System.IO.Stream s)
+    {
+        var all = await Task.Run(() => ImportFile.Read(name, s)); St.M.Playlists.InsertRange(0, all); St.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); Say($"{all.Count} playlist{(all.Count > 1 ? "s" : "")}, {all.Sum(l => l.Pending.Count)} titres à chercher. Garde l'appli ouverte.");
+        if (Off.Active || Importing) return; foreach (var l in all) { if (!St.M.Playlists.Contains(l)) continue; await Resume(l); if (l.Pending.Count > 0 && St.M.Playlists.Contains(l)) break; }
     }
     public async Task Resume(Playlist l)
     {

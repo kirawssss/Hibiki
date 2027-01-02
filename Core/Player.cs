@@ -50,9 +50,20 @@ public sealed partial class Player
     {
         // En mode DJ, un enchaînement qui ne se cale pas garde au moins un vrai fondu.
         double fade = S.Dj ? Math.Max(5, S.Crossfade) : S.Crossfade; bool fadeChanged = Engine.Crossfade != fade || (S.Dj && Engine.Normalize != S.Normalize); if (Engine.Normalize != S.Normalize) _bridge = null;
-        Engine.Crossfade = fade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq);
+        Engine.Crossfade = fade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq); Engine.SetFx(S.BassBoost, S.Speed, S.Reverb);
         if (fadeChanged && Engine.Loaded) PrepareNext();
     }
+
+    public event Action? FxChanged;
+    /// <summary>Règle les effets ; ce qui n'est pas donné ne change pas.</summary>
+    public void SetFx(double? bass = null, double? speed = null, double? reverb = null)
+    {
+        bool rate = speed is { } v && v != S.Speed; if (bass is { } b) S.BassBoost = Math.Clamp(b, 0, Fx.MaxBass); if (speed is { } s) S.Speed = Math.Clamp(s, Fx.MinSpeed, Fx.MaxSpeed); if (reverb is { } r) S.Reverb = Math.Clamp(r, 0, 1);
+        Engine.SetFx(S.BassBoost, S.Speed, S.Reverb); Store.Save(); FxChanged?.Invoke(); if (rate) StateChanged?.Invoke();
+    }
+    public string? FxName => Fx.Name(S.Speed, S.Reverb);
+    /// <summary>Active une ambiance, ou revient à la normale si elle l'est déjà. Les basses ne changent pas.</summary>
+    public void TogglePreset(string name) { if (FxName == name) { SetFx(speed: 1, reverb: 0); return; } foreach (var p in Fx.Presets) if (p.name == name) SetFx(speed: p.speed, reverb: p.reverb); }
 
     /// <summary>Change à chaque lecture demandée : une page lente à charger ne remplace pas un choix plus récent.</summary>
     public int Asked { get; set; }
@@ -69,7 +80,7 @@ public sealed partial class Player
         double passed = _clock.Elapsed.TotalSeconds; _clock.Restart(); if (_on == null || Loading || !WantPlay || !Engine.Loaded) { _lastPos = -1; return; }
         double p = Engine.Position, step = p - _lastPos; if (Engine.Duration > 0) _length = Engine.Duration;
         // Un saut dans le titre n'est pas de l'écoute.
-        if (_lastPos >= 0 && step > 0 && step < passed + .6) _heard += step; _lastPos = p;
+        if (_lastPos >= 0 && step > 0 && step < passed * Math.Max(1, Engine.Speed) + .6) _heard += step; _lastPos = p;
     }
 
     /// <summary>Le titre en cours s'arrête : on retient ce qui en a été écouté, une seule fois.</summary>

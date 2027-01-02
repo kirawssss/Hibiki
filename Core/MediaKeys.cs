@@ -40,6 +40,7 @@ public sealed class MediaKeys
     void State()
     {
         _c.PlaybackStatus = _p.WantPlay ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+        _c.PlaybackRate = _p.Engine.Speed;
         _c.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
         { EndTime = TimeSpan.FromSeconds(_p.Duration), MaxSeekTime = TimeSpan.FromSeconds(_p.Duration), Position = TimeSpan.FromSeconds(_p.Position) });
     }

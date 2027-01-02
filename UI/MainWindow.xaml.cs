@@ -48,11 +48,11 @@ public partial class MainWindow : Window
 
         foreach (var (t, g, k, a) in new (string, string, string, Action)[] { ("Accueil", Ico.Home, "home", GoHome), ("Pour toi", Ico.Star, "foryou", GoForYou), ("Explorer", Ico.Explore, "explore", GoExplore), ("Bibliothèque", Ico.Compass, "library", GoLibrary), ("Titres aimés", Ico.Heart, "liked", GoLiked), ("Téléchargements", Ico.Download, "offline", GoOffline), ("Historique", Ico.Clock, "history", GoHistory) }) Nav.Children.Add(NavItem(t, g, k, a));
         SideGrid.SizeChanged += (_, _) => MoveBlob(false);
-        NavBottom.Children.Add(NavItem("Réglages", Ico.Settings, "settings", () => Go("settings", () => new() { new Greeting("Réglages"), new SettingsBlock() }))); AddList.Click += (_, _) => { var m = new ContextMenu { PlacementTarget = AddList, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom }; m.Items.Add(Menus.Item("Nouvelle playlist", Ico.Add, async () => await NewList())); m.Items.Add(Menus.Item("Importer de Spotify ou YouTube", Ico.Link, async () => { if (await Ask("Importer une playlist", "Lien d'une playlist publique Spotify ou YouTube", "", "Importer") is { } l) await Import(l); })); m.IsOpen = true; }; ListsScroll.Loaded += (_, _) => Smooth.Attach(ListsScroll);
+        NavBottom.Children.Add(NavItem("Importer de Spotify", Ico.Link, "import", GoImport)); NavBottom.Children.Add(NavItem("Réglages", Ico.Settings, "settings", () => Go("settings", () => new() { new Greeting("Réglages"), new SettingsBlock() }))); AddList.Click += (_, _) => { var m = new ContextMenu { PlacementTarget = AddList, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom }; m.Items.Add(Menus.Item("Nouvelle playlist", Ico.Add, async () => await NewList())); m.Items.Add(Menus.Item("Importer de Spotify ou YouTube", Ico.Link, async () => { if (await Ask("Importer une playlist", "Lien d'une playlist publique Spotify ou YouTube", "", "Importer") is { } l) await Import(l); })); m.IsOpen = true; }; ListsScroll.Loaded += (_, _) => Smooth.Attach(ListsScroll);
 
-        Ctl.Children.Add(_shuffle = Ui.IconButton(Ico.Shuffle, "Lecture aléatoire", Player.ToggleShuffle)); Ctl.Children.Add(Ui.IconButton(Ico.Prev, "Précédent", Player.Previous, 38, 16));
+        Fx = new FxBar(Player); Ctl.Children.Add(Fx.Left); Ctl.Children.Add(_shuffle = Ui.IconButton(Ico.Shuffle, "Lecture aléatoire", Player.ToggleShuffle)); Ctl.Children.Add(Ui.IconButton(Ico.Prev, "Précédent", Player.Previous, 38, 16));
         _playBtn = new Button { Style = Ui.Res<Style>("RoundPlay"), Width = 46, Height = 46, FontSize = 17, Margin = new(8, 0, 8, 0), Content = Ico.Play }; _playBtn.Click += (_, _) => Player.Toggle(); Ctl.Children.Add(_playBtn);
-        Ctl.Children.Add(Ui.IconButton(Ico.Next, "Suivant", Player.Next, 38, 16)); Ctl.Children.Add(_repeat = Ui.IconButton(Ico.Repeat, "Répéter", Player.CycleRepeat));
+        Ctl.Children.Add(Ui.IconButton(Ico.Next, "Suivant", Player.Next, 38, 16)); Ctl.Children.Add(_repeat = Ui.IconButton(Ico.Repeat, "Répéter", Player.CycleRepeat)); Ctl.Children.Add(Fx.Right); void Fit() { bool wide = ActualWidth >= FxBar.Wide; BarMid.Width = wide ? new(FxBar.Middle) : new(1.9, GridUnitType.Star); _vol!.Width = wide ? 92 : 60; Fx.Fit(ActualWidth); } SizeChanged += (_, e) => { if (e.WidthChanged) Fit(); };
         RightCtl.Children.Add(Ui.IconButton(Ico.Mic, "Paroles", ToggleFull)); RightCtl.Children.Add(_queueBtn = Ui.IconButton(Ico.List, "File d'attente", ToggleQueue)); RightCtl.Children.Add(_moon = Ui.IconButton(Ico.Moon, "Minuterie", SleepMenu)); RightCtl.Children.Add(Ui.IconButton(Ico.Mini, "Mini-lecteur", OpenMini)); RightCtl.Children.Add(_mute = Ui.IconButton(Ico.Volume, "Couper le son", () => { if (_vol!.Value > 0) { _beforeMute = _vol.Value; _vol.Value = 0; } else _vol.Value = _beforeMute; }));
         _vol = new Slider { Minimum = 0, Maximum = 1, Width = 92, Value = _store.Settings.Volume, LargeChange = .1, SmallChange = .05 }; System.Windows.Automation.AutomationProperties.SetName(_vol, "Volume");
         void VolIcon() => _mute.Content = _vol.Value <= 0 ? Ico.Mute : Ico.Volume; VolIcon(); _vol.ValueChanged += (_, e) => { Player.SetVolume(e.NewValue); VolIcon(); }; RightCtl.Children.Add(_vol); RightCtl.PreviewMouseWheel += (_, e) => { _vol.Value += Math.Sign(e.Delta) * .04; e.Handled = true; };
@@ -206,6 +206,7 @@ public partial class MainWindow : Window
 
     void GoLiked() => GoTracks("liked", () => _store.M.Liked, l => new Hero(CardKind.Local, "Titres aimés", Count(l), null, Ico.HeartFill, l, null, null, Offline.Liked), null, new Note("Aucun titre aimé", "Clique sur le cœur d'un titre pour le retrouver ici."));
     public void GoList(Playlist l) => GoTracks("pl:" + l.Id, () => l.Tracks, t => new Hero(CardKind.Local, l.Name, Count(l.Tracks), null, null, t, null, l), l, new Note("Cette playlist est vide", "Cherche un titre et fais-le glisser ici, ou importe une playlist avec le bouton +.", "Chercher un titre", () => SearchText.Focus()));
+    public void GoImport() => Go("import", () => new() { new Greeting("Importer de Spotify"), new ImportBlock() });
     public void GoMix() { if (_page?.Key != "mix") Go("mix", () => new() { new Greeting("Enchaînement"), new MixBlock() }); }
     void GoTop() => Go("top", () => { var l = _store.MostPlayed(50); var o = new List<object> { new Hero(CardKind.Local, "Tes plus écoutés", Count(l), null, Ico.Star, l) }; if (l.Count == 0) o.Add(new Note("Pas encore assez d'écoutes", "Cette liste se remplit toute seule avec les titres que tu réécoutes.")); o.AddRange(Rows(l, true)); return o; });
     void GoHistory() => Go("history", () => { var l = _store.M.History.ToList(); var o = new List<object> { new Greeting("Historique") }; if (l.Count == 0) o.Add(new Note("Rien pour l'instant", "Les titres que tu écoutes apparaîtront ici.")); o.AddRange(Rows(l)); return o; });
@@ -457,6 +458,8 @@ public partial class MainWindow : Window
         if (!await Dialog("Modifier la playlist", s, "Enregistrer", () => name.Text.Trim().Length > 0, name)) return; l.Name = name.Text.Trim(); l.Note = note.Text.Trim(); l.Cover = cover; _store.Save(true);
     }
 
+    public FxBar Fx { get; }
+    internal Button PlayButton => _playBtn;
     public bool Importing { get; private set; }
     public async Task Import(string link)
     {
@@ -465,7 +468,29 @@ public partial class MainWindow : Window
         catch (FormatException e) { Say(e.Message); return; } catch (Exception e) { Log.Write("Import", e); Say("Cette playlist n'a pas pu être lue. Réessaie dans un moment."); return; }
         _store.M.Playlists.Insert(0, l); _store.Save(true); GoList(l);
         if (l.Pending.Count == 0) { Say($"{l.Tracks.Count} titres importés"); return; }
-        if (l.Pending.Count == 100) Say("Spotify ne montre que les 100 premiers titres d'une playlist"); else Say($"Import de {l.Pending.Count} titres. Tu peux continuer à écouter pendant ce temps."); await Resume(l);
+        if (l.Pending.Count == 100) Say("Spotify ne montre que les 100 premiers titres d'une playlist. Un fichier permet de tout importer.", "Voir", GoImport); else Say($"Import de {l.Pending.Count} titres. Tu peux continuer à écouter pendant ce temps."); await Resume(l);
+    }
+
+    public async Task ImportLinks(IReadOnlyList<string> links)
+    {
+        if (links.Count == 1) { await Import(links[0]); return; } if (Importing) { Say("Un import est déjà en cours"); return; } if (Offline.Active) { Say("Il faut une connexion pour importer une playlist"); return; }
+        var all = new List<Playlist>(); int bad = 0; for (int i = 0; i < links.Count; i++) { Say($"Lecture des playlists, {i + 1} sur {links.Count}…", stay: true); try { all.Add(await Importer.Read(links[i])); } catch (Exception e) { bad++; if (e is not FormatException) Log.Write("Import", e); } }
+        if (all.Count == 0) { Say("Aucun de ces liens n'a pu être lu"); return; } await Take(all, bad == 0 ? "" : bad == 1 ? " Un lien n'a pas pu être lu." : $" {bad} liens n'ont pas pu être lus.");
+    }
+
+    public async void PickImport()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Export de playlists|*.csv;*.json;*.zip", Title = "Fichier à importer", Multiselect = true }; if (d.ShowDialog(this) == true) await ImportFiles(d.FileNames);
+    }
+    public async Task ImportFiles(IReadOnlyList<string> files)
+    {
+        var all = new List<Playlist>(); string? why = null; foreach (var f in files) try { all.AddRange(await Task.Run(() => { using var s = System.IO.File.OpenRead(f); return ImportFile.Read(System.IO.Path.GetFileName(f), s); })); } catch (FormatException e) { why = e.Message; } catch (Exception e) { Log.Write("Import d'un fichier", e); why = "Ce fichier n'a pas pu être lu."; }
+        if (all.Count == 0) { Say(why ?? "Ce fichier n'a pas pu être lu."); return; } await Take(all, "");
+    }
+    async Task Take(List<Playlist> all, string more)
+    {
+        _store.M.Playlists.InsertRange(0, all); _store.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); int n = all.Sum(l => l.Pending.Count); Say($"{all.Count} playlist{(all.Count > 1 ? "s" : "")}, {n} titres à chercher.{more} Tu peux continuer à écouter pendant ce temps.");
+        if (Offline.Active || Importing) return; foreach (var l in all) { if (!_store.M.Playlists.Contains(l) || l.Pending.Count == 0) continue; await Resume(l); if (l.Pending.Count > 0 && _store.M.Playlists.Contains(l)) break; }
     }
 
     public async Task Resume(Playlist l)
