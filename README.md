@@ -24,15 +24,17 @@ Hibiki checks for a new version when it starts. On Windows and Android, it downl
 
 - **Smooth playback**: crossfade between songs, volume normalization, preloading of the next track, 10-band equalizer
 - **DJ mode** (Windows): picks the upcoming song that follows best, then goes from one to the other like a DJ: beat-matched mix, filter, clean cut, echo, loop roll or vinyl brake. Songs can start and stop anywhere, and "Mix now" jumps on the next strong beat. See each transition (both waveforms, bars, volume and bass curves), change its move, length or position, listen to it, and keep your version for those two songs
-- **Effects in the player**: a bass gauge from subtle to fully distorted (0 to 300 %), plus one-tap speed up, slowed + reverb and nightcore, with speed and reverb sliders
+- **Effects in the player**: a bass gauge from subtle to fully distorted (0 to 300 %) with six styles (Remix, Classic, Sub, Punch, 808, Distortion), one-tap speed up, slowed + reverb and nightcore, and your own saved effects, equalizer included
 - **Spotify import**: paste one or more public playlist links, or open a CSV, JSON or ZIP export to bring over private playlists, liked songs and lists of more than 100 songs
-- **Recommendations that don't loop**: a local algorithm mixes songs you like with new ones, and lets recently played songs rest
+- **Recommendations that don't loop**: a local algorithm mixes songs you like with new ones, lets recently played songs rest, and stops suggesting what you keep ignoring. Pick a mood: never played, to discover, safe bets, or surprise me
+- **Move your library** between your PC and your phone with a simple file: no account, and nothing is overwritten
+- **Instant search** in your own library while you type
 - **Offline mode**: download songs, albums and playlists
 - **Playlists**: create, reorder, and import public playlists from Spotify or YouTube
 - **Synced lyrics**: tap a line to jump to it
 - **Background playback** with lock screen, notification and headset controls
 - **Sleep timer**, queue editing, listening history
-- **Ten app icons** to choose from on phones
+- **Ten app icons** to choose from
 
 ## Status
 

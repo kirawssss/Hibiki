@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 namespace Hibiki.Core;
 
 public enum Leave { Ended, Skipped, Other }
+/// <summary>Sortes de sélection de « Pour toi ».</summary>
+public enum Choice { Mix, Known, New, Never, Surprise }
 
 /// <summary>
 /// Recommandations, entièrement calculées sur l'ordinateur. Chaque titre reçoit un score (écoutes complètes, titres aimés, playlists,
@@ -29,13 +31,19 @@ public sealed class Taste
         public List<DateTime> Plays { get; set; } = new();
         public DateTime? Skipped { get; set; }
         public bool Banned { get; set; }
+        /// <summary>Sélections de suite où ce titre a été montré sans être écouté.</summary>
+        public int Shown { get; set; } public DateTime ShownAt { get; set; }
     }
+    public sealed class Selection { public List<Track> Tracks { get; set; } = new(); public DateTime At { get; set; } public bool Seen { get; set; } }
     public sealed class Near { public DateTime At { get; set; } public Track Seed { get; set; } = new(); public List<Track> Tracks { get; set; } = new(); }
     public sealed class Model
     {
         public bool Started { get; set; }
         public Dictionary<string, Song> Songs { get; set; } = new();
-        public List<Track> Mix { get; set; } = new(); public DateTime MixAt { get; set; } public int MixNew { get; set; }
+        public List<Track> Mix { get; set; } = new(); public DateTime MixAt { get; set; } public int MixNew { get; set; } public bool MixSeen { get; set; }
+        public Dictionary<Choice, Selection> Others { get; set; } = new();
+        /// <summary>Artistes mis de côté, avec la date de retour.</summary>
+        public Dictionary<string, DateTime> Muted { get; set; } = new();
         public DateTime Day { get; set; } public int Fetched { get; set; }
     }
 
@@ -132,7 +140,7 @@ public sealed class Taste
     {
         if (length <= 0) length = t.Seconds; if (length <= 0) return;
         double part = (along ?? heard) / length; var g = Of(t); bool counted = heard >= 30 || part >= .5;
-        if (counted) { g.Plays.Add(Now()); g.Plays.RemoveAll(p => (Now() - p).TotalDays > 30); g.Track = t; }
+        if (counted) { g.Plays.Add(Now()); g.Plays.RemoveAll(p => (Now() - p).TotalDays > 30); g.Track = t; g.Shown = 0; }
         if (part >= .9 || (how == Leave.Ended && part >= .85)) Add(g, 2, t.Auto);
         else if (part >= .6) Add(g, 1, t.Auto);
         else if (how == Leave.Skipped && part < .3) { Add(g, heard < 15 ? -3 : -1, false); if (heard < 15) g.Skipped = Now(); }
@@ -143,7 +151,39 @@ public sealed class Taste
     public bool IsBanned(Track t) => M.Songs.TryGetValue(Key(t), out var g) && g.Banned;
     public void Ban(Track t, bool on)
     {
-        var g = Of(t); g.Banned = on; if (on) M.Mix.RemoveAll(x => Key(x) == g.Key); Save(); MixChanged?.Invoke();
+        var g = Of(t); g.Banned = on; if (on) Drop(x => Key(x) == g.Key); Save(); MixChanged?.Invoke();
+    }
+    void Drop(Predicate<Track> what) { M.Mix.RemoveAll(what); foreach (var o in M.Others.Values) o.Tracks.RemoveAll(what); }
+
+    /// <summary>Met un artiste de côté dans les propositions ; 0 jour le fait revenir.</summary>
+    public void Mute(Track t, int days)
+    {
+        var a = Lead(t); if (days <= 0) M.Muted.Remove(a); else { M.Muted[a] = Now().AddDays(days); Drop(x => Lead(x) == a); } Save(); MixChanged?.Invoke();
+    }
+    public bool IsMuted(Track t) => M.Muted.TryGetValue(Lead(t), out var until) && until > Now();
+
+    // ---- ne pas reproposer sans fin ce qui n'intéresse pas ----
+
+    /// <summary>La sélection est à l'écran : ce qui n'aura pas été écouté d'ici la prochaine reviendra moins vite.</summary>
+    public void Seen(Choice c) { if (c == Choice.Mix) M.MixSeen = true; else if (M.Others.TryGetValue(c, out var o)) o.Seen = true; }
+    void Passed(IEnumerable<Track> shown, DateTime since)
+    {
+        foreach (var k in shown.Select(t => (t, Key(t))).DistinctBy(x => x.Item2).ToList()) { var g = Of(k.t); if (g.Plays.Count > 0 && g.Plays[^1] >= since) continue; g.Shown = Math.Min(8, g.Shown + 1); g.ShownAt = Now(); if (g.Plays.Count == 0) g.Track = k.t; }
+    }
+    /// <summary>Montré puis ignoré : deux jours de pause, puis quatre, huit… jusqu'à un mois.</summary>
+    public bool Overseen(string key) => M.Songs.TryGetValue(key, out var g) && g.Shown > 0 && (Now() - g.ShownAt).TotalDays < Math.Min(30, Math.Pow(2, g.Shown));
+
+    /// <summary>Ajoute ce qu'un autre appareil a appris. Le refaire ne change rien.</summary>
+    public void Absorb(Model other)
+    {
+        foreach (var o in other.Songs.Values)
+        {
+            if (o?.Track is not { Id.Length: > 0 } || !double.IsFinite(o.Weight)) continue; bool had = M.Songs.ContainsKey(Key(o.Track)); var g = Of(o.Track); var now = Now(); var at = o.At > now ? now : o.At;
+            if (!had || at > g.At) { g.Weight = Math.Clamp(o.Weight, -12, 15); g.At = at; }
+            g.Plays = g.Plays.Concat(o.Plays ?? new()).Where(p => p <= now && (now - p).TotalDays <= 30).Distinct().OrderBy(p => p).TakeLast(200).ToList(); g.Banned |= o.Banned; if (o.Skipped is { } s && s <= now && (g.Skipped == null || s > g.Skipped)) g.Skipped = s;
+        }
+        foreach (var (a, until) in other.Muted ?? new()) if (until > Now() && until < Now().AddDays(31) && (!M.Muted.TryGetValue(a, out var u) || until > u)) M.Muted[a] = until;
+        Save(); MixChanged?.Invoke();
     }
 
     // ---- choisir ----
@@ -170,15 +210,17 @@ public sealed class Taste
 
     /// <param name="around">Radio de l'ambiance en cours : on reste alors dans ce style.</param>
     /// <param name="before">Titres déjà dans la file, du plus ancien au plus récent.</param>
-    public List<Track> Pick(int count, IReadOnlyList<Track>? around = null, IEnumerable<Track>? before = null)
+    public List<Track> Pick(int count, IReadOnlyList<Track>? around = null, IEnumerable<Track>? before = null, Choice kind = Choice.Mix)
     {
+        foreach (var a in M.Muted.Where(x => x.Value <= Now()).Select(x => x.Key).ToList()) M.Muted.Remove(a);
+        var library = _s.M.Liked.Concat(_s.M.Playlists.SelectMany(p => p.Tracks)).Select(Key).ToHashSet();
         var now = Now(); double d = Math.Clamp(_s.Settings.Discovery, 0, 1); var likes = Likes(); bool offline = Offline();
         var all = new Dictionary<string, Cand>(); var tail = (before ?? Array.Empty<Track>()).ToList(); var taken = tail.Select(Key).ToHashSet();
         void Put(Track t, int rank, bool far)
         {
-            if (!Usable(t)) return; var k = Key(t); if (taken.Contains(k)) return;
+            if (!Usable(t) || M.Muted.ContainsKey(Lead(t))) return; var k = Key(t); if (taken.Contains(k)) return;
             if (all.TryGetValue(k, out var c)) { if (rank >= 0 && c.Rank < 0) c.Rank = rank; c.Far &= far; return; }
-            M.Songs.TryGetValue(k, out var g); if (g?.Banned == true) return; bool fresh = g == null || g.Plays.Count == 0 && g.Weight <= 0; bool mine = likes.ContainsKey(k) && !(fresh && g != null);
+            M.Songs.TryGetValue(k, out var g); if (g?.Banned == true) return; bool fresh = g == null || g.Plays.Count == 0 && g.Weight <= 0; bool mine = library.Contains(k) || !fresh;
             // Une vidéo d'une heure ou un extrait de dix secondes ne fait pas une bonne découverte.
             if (!mine && t.Seconds > 0 && t.Seconds is < 60 or > 720) return;
             all[k] = new Cand { Track = t, Key = k, Lead = Lead(t), T = likes.GetValueOrDefault(k), New = !mine, Rank = rank, Far = far, Last = g?.Plays.LastOrDefault() ?? default };
@@ -202,20 +244,23 @@ public sealed class Taste
         foreach (var c in all.Values)
         {
             var (a, b) = near.GetValueOrDefault(c.Key); double art = Math.Tanh(artists.GetValueOrDefault(c.Lead) / 4); M.Songs.TryGetValue(c.Key, out var g);
-            c.Score = 30 * c.T + 25 * art + 30 * Math.Min(1, a + b) + (c.Rank >= 0 ? 25 / (1 + c.Rank / 20.0) : 0) + (c.New ? 25 * d - 5 : 0) - 8 * Math.Clamp((g?.Plays.Count(p => (now - p).TotalDays < 7) ?? 0) - 1, 0, 5);
+            c.Score = 30 * c.T + 25 * art + 30 * Math.Min(1, a + b) + (c.Rank >= 0 ? 25 / (1 + c.Rank / 20.0) : 0) + (c.New ? 25 * d - 5 : 0) - 6 * (g?.Shown ?? 0) - 8 * Math.Clamp((g?.Plays.Count(p => (now - p).TotalDays < 7) ?? 0) - 1, 0, 5);
             c.Far &= artists.GetValueOrDefault(c.Lead) == 0;
         }
+        var past = kind == Choice.Never ? _s.M.History.Select(Key).ToHashSet() : new(); bool Heard(Cand c) => past.Contains(c.Key) || M.Songs.TryGetValue(c.Key, out var g) && g.Plays.Count > 0 || _s.M.Plays.ContainsKey(c.Track.Id);
+        foreach (var c in all.Values.Where(c => kind switch { Choice.Known => c.New, Choice.New => !c.New, Choice.Never => Heard(c), Choice.Surprise => !c.New || artists.GetValueOrDefault(c.Lead) > 0, _ => false }).ToList()) all.Remove(c.Key);
 
-        var list = new List<Track>(); var leads = tail.TakeLast(9).Select(Lead).ToList(); double share = .1 + .4 * d, debt = _rng.NextDouble();
+        var list = new List<Track>(); var leads = tail.TakeLast(9).Select(Lead).ToList(); double share = kind == Choice.Mix ? .1 + .4 * d : 0, debt = _rng.NextDouble();
         while (list.Count < count && all.Count > 0)
         {
             debt += share; bool wantNew = debt >= 1; if (wantNew) debt -= 1; Cand? c = null;
-            // On assouplit dans l'ordre : part de découvertes, puis limite par artiste, puis repos des titres.
-            for (int relax = 0; relax < 4 && c == null; relax++)
+            // On assouplit dans l'ordre : part de découvertes, limite par artiste, puis titres déjà montrés sans succès.
+            for (int relax = 0; relax < 5 && c == null; relax++)
             {
                 bool Artist(Cand x) => relax >= 3 || (relax == 2 ? leads.Count == 0 || leads[^1] != x.Lead : (leads.Count == 0 || leads[^1] != x.Lead) && leads.TakeLast(9).Count(l => l == x.Lead) < 2);
-                var ok = all.Values.Where(x => !Resting(x.Key) && x.Score > -15 && Artist(x) && (relax > 0 || x.New == wantNew)).ToList(); if (ok.Count == 0) continue;
+                var ok = all.Values.Where(x => !Resting(x.Key) && x.Score > -15 && Artist(x) && (relax > 3 || !Overseen(x.Key)) && (relax > 0 || kind != Choice.Mix || x.New == wantNew)).ToList(); if (ok.Count == 0) continue;
                 // Un quart des découvertes part vers des artistes inconnus, au hasard, pour sortir de la bulle.
+                if (kind == Choice.Surprise) { c = ok[_rng.Next(ok.Count)]; break; }
                 if (wantNew && relax == 0 && _rng.NextDouble() < .25 && ok.Where(x => x.Far).ToList() is { Count: > 0 } far) { c = far[_rng.Next(far.Count)]; break; }
                 var top = ok.OrderByDescending(x => x.Score).Take(20).ToList(); double max = top[0].Score, sum = top.Sum(x => Math.Exp((x.Score - max) / 8)), r = _rng.NextDouble() * sum;
                 foreach (var x in top) { c = x; if ((r -= Math.Exp((x.Score - max) / 8)) <= 0) break; }
@@ -266,6 +311,15 @@ public sealed class Taste
         if (got.Count == 0 && fail != null) throw fail; return got;
     }
 
+    /// <summary>Autre sélection que le mélange habituel ; elle reste la même six heures, ou jusqu'à « Renouveler ».</summary>
+    public async Task<List<Track>> Select(Choice kind, bool force = false)
+    {
+        if (kind == Choice.Mix) { await Refresh(force); return M.Mix; }
+        var o = M.Others.GetValueOrDefault(kind); if (o != null && !force && (Now() - o.At).TotalHours < 6 && o.Tracks.Count(t => Usable(t) && !Resting(Key(t))) >= 8) { o.Tracks.RemoveAll(t => Resting(Key(t))); return o.Tracks; }
+        if (!Offline() && Radios.Count < 3) await Refresh(); if (o?.Seen == true) Passed(o.Tracks, o.At);
+        var l = Pick(30, null, force ? o?.Tracks : null, kind); if (l.Count < 8) l = Pick(30, null, null, kind); M.Others[kind] = new() { Tracks = l, At = Now() }; Save(); return l;
+    }
+
     Task? _mixing;
     /// <summary>Prépare « Pour toi » : au plus six radios par jour, puis un nouveau choix toutes les six heures ou à la demande.</summary>
     public Task Refresh(bool force = false) => _mixing is { IsCompleted: false } ? _mixing : _mixing = Mix(force);
@@ -285,6 +339,7 @@ public sealed class Taste
                 M.Fetched++; try { await Around(s); } catch (Exception e) { Log.Write("Radio pour toi", e); if (age != _age) return; break; }
                 if (age != _age) return;
             }
+        if (M.MixSeen) Passed(M.Mix, M.MixAt); M.MixSeen = false;
         var mix = Pick(30, null, force ? M.Mix.Take(30) : null); if (mix.Count < 10) mix = Pick(30);
         M.Mix = mix; M.MixNew = mix.Count(t => t.Fresh); M.MixAt = Now(); Save(); MixChanged?.Invoke();
     }

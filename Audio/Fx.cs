@@ -11,6 +11,12 @@ public static class Fx
     {
         ("Speed up", "Plus rapide et un peu plus aigu", 1.2, 0.0), ("Slowed", "Slowed + reverb : ralenti, grave, avec de l'écho", .82, .55), ("Nightcore", "Très rapide et voix aiguës", 1.35, 0.0),
     };
+    public static readonly IReadOnlyList<(string name, string help)> Styles = new[]
+    {
+        ("Classique", "Des basses pleines, qui saturent peu à peu"), ("Sub", "Le très grave, celui qu'on ressent plus qu'on ne l'entend"), ("Punch", "Chaque coup de grosse caisse frappe plus fort"), ("808", "Basses rondes et chaudes, audibles même sur de petites enceintes"), ("Distorsion", "Tout le morceau sature, pas seulement les basses"), ("Remix", "Comme les remix « bass boosted » : des basses énormes, la voix et les aigus restent clairs"),
+    };
+    /// <summary>Ordre d'affichage des styles ; les numéros enregistrés ne changent jamais.</summary>
+    public static readonly int[] Order = { 5, 0, 1, 2, 3, 4 };
     /// <summary>Hausse des graves en dB. Jusqu'à 1 (100 %) ça reste une hausse classique, ensuite ça sature de plus en plus.</summary>
     public static double Db(double bass) => bass <= 1 ? 16 * bass : bass <= 2 ? 16 + 20 * (bass - 1) : 36 + 34 * (bass - 2);
     public static string? Name(double speed, double reverb) { foreach (var p in Presets) if (Math.Abs(p.speed - speed) < .004 && Math.Abs(p.reverb - reverb) < .004) return p.name; return null; }
@@ -28,6 +34,8 @@ public sealed partial class Engine
 
     public double Speed => _speed;
     public double Bass => _bass;
+    /// <summary>Caractère des basses, voir <see cref="Fx.Styles"/>.</summary>
+    public int BassStyle { get => _style; set => _style = Math.Clamp(value, 0, Fx.Styles.Count - 1); }
     public double Reverb => _wet;
 
     public void SetFx(double bass, double speed, double reverb)
@@ -88,36 +96,65 @@ public sealed partial class Engine
 
     // ---- basses ----
 
-    double _bass, _bassNow; readonly double[] _bz = new double[12];
+    double _bass, _bassNow, _mixNow, _fast, _slow; volatile int _style; int _styleNow; readonly double[] _bz = new double[16];
+    static readonly double[] Corner = { 85, 48, 105, 70, 90, 62 };
 
     void Boost(Span<float> o)
     {
-        if (_bass == 0 && _bassNow == 0) return; if (_bassNow == 0) Array.Clear(_bz);
+        if (_bass == 0 && _bassNow == 0) return; if (_bassNow == 0) { Array.Clear(_bz); _styleNow = _style; _mixNow = 0; _fast = _slow = 0; }
         for (int at = 0; at < o.Length; at += 256)
         {
             var s = o.Slice(at, Math.Min(256, o.Length - at)); _bassNow += (_bass - _bassNow) * .06; if (Math.Abs(_bass - _bassNow) < .0005) _bassNow = _bass; if (_bassNow == 0) return;
             // Deux plateaux à la suite, chacun la moitié du gain : ça monte les graves sans gonfler les voix.
-            double db = Fx.Db(_bassNow), A = Math.Pow(10, db / 2 / 40), w = 2 * Math.PI * 85 / Rate, cs = Math.Cos(w), al = Math.Sin(w) / 2 * Math.Sqrt(2), q = 2 * Math.Sqrt(A) * al, a0 = A + 1 + (A - 1) * cs + q;
+            double db = Fx.Db(_bassNow), A = Math.Pow(10, db / 2 / 40), w = 2 * Math.PI * Corner[_styleNow] / Rate, cs = Math.Cos(w), al = Math.Sin(w) / 2 * Math.Sqrt(2), q = 2 * Math.Sqrt(A) * al, a0 = A + 1 + (A - 1) * cs + q;
             double b0 = A * (A + 1 - (A - 1) * cs + q) / a0, b1 = 2 * A * (A - 1 - (A + 1) * cs) / a0, b2 = A * (A + 1 - (A - 1) * cs - q) / a0, a1 = -2 * (A - 1 + (A + 1) * cs) / a0, a2 = (A + 1 + (A - 1) * cs - q) / a0;
             // Sous 22 Hz on n'entend rien et ça fatigue les haut-parleurs.
-            double v = 2 * Math.PI * 22 / Rate, vc = Math.Cos(v), va = Math.Sin(v) / Math.Sqrt(2), h0 = 1 + va, hb = (1 + vc) / 2 / h0, h1 = -2 * vc / h0, h2 = (1 - va) / h0, pre = Math.Pow(10, -Math.Min(db, 16) * .22 / 20), mix = Math.Min(1, _bassNow / .1);
+            double v = 2 * Math.PI * 22 / Rate, vc = Math.Cos(v), va = Math.Sin(v) / Math.Sqrt(2), h0 = 1 + va, hb = (1 + vc) / 2 / h0, h1 = -2 * vc / h0, h2 = (1 - va) / h0, pre = Math.Pow(10, -Math.Min(db, 16) * .22 / 20), goal = Math.Min(1, _bassNow / .1);
+            // En changeant de style, l'effet s'efface, change, puis revient : pas de « clac ».
+            double from = _mixNow; if (_style != _styleNow) goal = 0; _mixNow += Math.Clamp(goal - _mixNow, -.08, .08); double slope = (_mixNow - from) / (s.Length / 2), push = Math.Min(1, _bassNow); int style = _styleNow;
+            if (style == 2)
+            {
+                // Punch : on suit les attaques du grave, et seules elles passent en entier.
+                double e = 0; for (int i = 0; i < s.Length; i++) e = Math.Max(e, Math.Abs(_bz[14 + (i & 1)] += (s[i] - _bz[14 + (i & 1)]) * .02)); _fast += (e - _fast) * (e > _fast ? .8 : .12); _slow += (e - _slow) * .03;
+            }
+            double hit = style == 2 ? Math.Clamp(.55 + 1.1 * (_fast / (_slow + 1e-4) - 1), .55, 1.9) : 1, h0g = _hit, hs = (hit - _hit) / (s.Length / 2); _hit = hit;
             for (int c = 0; c < 2; c++)
             {
-                int z = c * 6;
+                int z = c * 6; double mix = from, gain = h0g;
                 for (int i = c; i < s.Length; i += 2)
                 {
                     double x = s[i], y = hb * x + _bz[z]; _bz[z] = -2 * hb * x - h1 * y + _bz[z + 1] + 1e-24; _bz[z + 1] = hb * x - h2 * y;
                     double u = b0 * y + _bz[z + 2]; _bz[z + 2] = b1 * y - a1 * u + _bz[z + 3]; _bz[z + 3] = b2 * y - a2 * u;
                     double t = b0 * u + _bz[z + 4]; _bz[z + 4] = b1 * u - a1 * t + _bz[z + 5]; _bz[z + 5] = b2 * u - a2 * t;
                     // Les graves saturent d'abord seuls, puis avec le reste : même à fond, on reconnaît encore le morceau.
-                    t = Wall(Wall((t - y) * pre) * 1.15 + y * pre); s[i] = (float)(x + (t - x) * mix);
+                    double low = (t - y) * pre, rest = y * pre; mix += slope;
+                    switch (style)
+                    {
+                        case 0: t = Wall(Wall(low) * 1.15 + rest); break;
+                        case 1: t = Wall(Wall(low * 1.25) * 1.2 + rest); break;
+                        case 2: gain += hs; t = Wall(Wall(low * gain) * 1.25 + rest); break;
+                        case 3: { double v8 = Wall(low * 1.2 + .45) - Wall(.45), d = v8 - _bz[12 + c]; _bz[12 + c] += d * .0006; t = Wall(d * 1.3 + rest); break; } // asymétrique : ajoute les harmoniques qui font la chaleur
+                        case 5:
+                        {
+                            // Mesuré sur de vrais remix : les basses saturent seules, le bas-médium se creuse, et le reste n'est presque pas touché.
+                            double a = _bz[12 + c] += (y - _bz[12 + c]) * .0325, b = _bz[14 + c] += (y - _bz[14 + c]) * .0125, deep = Wall(low * (1 + .5 * _bassNow)) * .8, clear = (y - 1.1 * push * (a - b)) * (1 - .18 * push);
+                            t = Knee(deep + clear * (1 - .3 * push * Math.Abs(deep))); break;
+                        }
+                        default: { double all = (low + rest) * (1 + 5 * push + 4 * Math.Max(0, _bassNow - 1)); t = Math.Clamp(Wall(all) * 1.12, -.92, .92) * (1 - .25 * push); break; }
+                    }
+                    s[i] = (float)(x + (t - x) * mix);
                 }
             }
+            if (_style != _styleNow && _mixNow <= 0) { _styleNow = _style; Array.Clear(_bz); _fast = _slow = 0; }
         }
     }
+    double _hit = 1;
 
     /// <summary>La saturation : presque rien sous la moitié, puis un mur à 1, quel que soit le volume choisi.</summary>
     static double Wall(double t) { double k = Math.Abs(t); return t / Math.Cbrt(1 + k * k * k); }
+
+    /// <summary>Ne touche à rien sous 0,7, puis arrondit jusqu'à 1 : les aigus ne s'écrasent pas quand une basse passe.</summary>
+    static double Knee(double t) { double k = Math.Abs(t); return k <= .7 ? t : Math.Sign(t) * (.7 + .3 * Math.Tanh((k - .7) / .3)); }
 
     // ---- réverbération : huit peignes et quatre passe-tout par côté (Schroeder/Freeverb) ----
 

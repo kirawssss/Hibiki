@@ -64,6 +64,8 @@ namespace Hibiki
         public virtual bool CanInstall => false;
         /// <summary>Demande au système d'installer le fichier. Le système affiche sa propre confirmation. Lève une exception en cas d'échec.</summary>
         public virtual Task Install(string file) => throw new NotSupportedException();
+        /// <summary>Ouvre le panneau de partage du système pour un fichier. Sert là où l'appli ne peut pas choisir où enregistrer (iPhone).</summary>
+        public virtual bool Share(string file) => false;
         /// <summary>À appeler par le système quand la connexion change (n'importe quel fil).</summary>
         public static void NetworkChanged() => Windows.Networking.Connectivity.NetworkInformation.Raise();
         /// <summary>À appeler quand l'appli passe à l'écran ou en arrière-plan (fil de l'interface).</summary>

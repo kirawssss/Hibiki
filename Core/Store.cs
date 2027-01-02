@@ -110,6 +110,12 @@ public sealed class Store
         return on;
     }
 
+    /// <summary>Raccourcit un nom sans couper un emoji en deux.</summary>
+    public static string Cut(string s, int max) { s = s.Trim(); if (s.Length <= max) return s; if (char.IsHighSurrogate(s[max - 1])) max--; return s[..max].TrimEnd(); }
+
+    /// <summary>Ajoute des titres aimés venus d'un autre appareil, après ceux d'ici.</summary>
+    public int Adopt(IEnumerable<Track> liked) { int n = 0; foreach (var t in liked) if (_liked.Add(t.Id)) { M.Liked.Add(t.Mine()); n++; } return n; }
+
     public void Played(Track t)
     {
         M.History.RemoveAll(x => x.Id == t.Id);

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -190,6 +191,13 @@ public sealed class EqView : FrameworkElement
     public EqView() { Height = 210; Focusable = true; Cursor = Cursors.Hand; FocusVisualStyle = null; SetResourceReference(AccentProperty, "Accent"); System.Windows.Automation.AutomationProperties.SetName(this, "Égaliseur"); Unloaded += (_, _) => Stop(); GotKeyboardFocus += (_, _) => InvalidateVisual(); LostKeyboardFocus += (_, _) => InvalidateVisual(); }
     public void Set(double[] v, bool glide = true) { _v = (double[])v.Clone(); if (!glide || !Ui.Motion) { _v.CopyTo(_shown, 0); InvalidateVisual(); return; } CompositionTarget.Rendering -= Tick; CompositionTarget.Rendering += Tick; }
     void Stop() => CompositionTarget.Rendering -= Tick;
+    /// <summary>Relie l'égaliseur au lecteur : il suit les réglages faits ailleurs tant qu'il est à l'écran.</summary>
+    public EqView Bind(Hibiki.Core.Player p)
+    {
+        void Look() { if (_drag < 0 && !_v.SequenceEqual(p.Store.Settings.Eq)) Set(p.Store.Settings.Eq); }
+        Set(p.Store.Settings.Eq, false); Edited += p.SetEq; Loaded += (_, _) => { p.FxChanged -= Look; p.FxChanged += Look; Look(); }; Unloaded += (_, _) => p.FxChanged -= Look; return this;
+    }
+    public static readonly (string name, double[] gains)[] Presets = { ("Neutre", new double[10]), ("Basses", new double[] { 6, 5.5, 4.5, 2.5, 0, 0, 0, 0, 0, 0 }), ("Voix", new double[] { -3, -2, -1, 1, 3, 4, 3.5, 2, 0, -1 }), ("Aigus", new double[] { 0, 0, 0, 0, 0, 1, 2.5, 4, 5, 5.5 }), ("Rock", new double[] { 4, 3, 1.5, 0, -1, -.5, 1, 2.5, 3.5, 3.5 }), ("Électro", new double[] { 5, 4.5, 2, 0, -1.5, 0, 1, 2, 3.5, 4 }), ("Nuit", new double[] { -6, -4, -2, 0, 1, 1.5, 1, 0, -2, -4 }) };
     void Tick(object? o, EventArgs e) { double m = 0; for (int i = 0; i < 10; i++) { double d = _v[i] - _shown[i]; _shown[i] += d * .2; m = Math.Max(m, Math.Abs(d)); } if (m < .02) { _v.CopyTo(_shown, 0); Stop(); } InvalidateVisual(); }
     double X(int i) => 26 + i * (ActualWidth - 52) / 9; double Mid => (ActualHeight - 24) / 2; double Y(double g) => Mid - g / 12 * (Mid - 12);
     protected override void OnRender(DrawingContext dc)

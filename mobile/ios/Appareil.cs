@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -169,6 +170,16 @@ sealed class Appareil : Device
     }
 
     public override string UpdateFile => "Hibiki.ipa";
+
+    public override bool Share(string file)
+    {
+        var fenetre = UIApplication.SharedApplication.ConnectedScenes.ToArray().OfType<UIWindowScene>().SelectMany(s => s.Windows).FirstOrDefault(w => w.IsKeyWindow);
+        var vue = fenetre?.RootViewController; if (vue?.View == null) return false; while (vue.PresentedViewController is { } dessus) vue = dessus;
+        var partage = new UIActivityViewController(new NSObject[] { NSUrl.FromFilename(file) }, null);
+        // Sur iPad, ce panneau doit partir d'un endroit précis de l'écran.
+        if (partage.PopoverPresentationController is { } bulle) { bulle.SourceView = vue.View!; bulle.SourceRect = new CoreGraphics.CGRect(vue.View!.Bounds.GetMidX(), vue.View.Bounds.GetMidY(), 1, 1); bulle.PermittedArrowDirections = 0; }
+        vue.PresentViewController(partage, true, null); return true;
+    }
 
     public override void Tick()
     {

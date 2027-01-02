@@ -116,4 +116,20 @@ public sealed class Settings
     public double BassBoost { get; set; }
     public double Speed { get; set; } = 1;
     public double Reverb { get; set; }
+    /// <summary>Caractère des basses (voir Hibiki.Audio.Fx.Styles).</summary>
+    public int BassStyle { get; set; } = 5;
+    /// <summary>Couleur de l'icône sur Windows.</summary>
+    public string AppIcon { get; set; } = "violet";
+    public List<FxPreset> FxPresets { get; set; } = new();
+}
+
+/// <summary>Réglage d'effets enregistré par l'utilisateur.</summary>
+public sealed class FxPreset
+{
+    public string Name { get; set; } = "";
+    public double Bass { get; set; }
+    public double Speed { get; set; } = 1;
+    public double Reverb { get; set; }
+    public int Style { get; set; }
+    public double[]? Eq { get; set; }
 }

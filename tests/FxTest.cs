@@ -39,7 +39,34 @@ static class FxTest
             // Les curseurs bougés pendant la lecture ne doivent pas faire craquer le son pur.
             using var g = Fake(200, 2); float worst = 0, last = 0; var rng = new Random(4); for (int i = 0; i < 80; i++) { g.SetFx(0, .8 + rng.NextDouble() * .5, 0); g.Mix(s); for (int k = 0; k < s.Length; k += 2) { if (i > 20) worst = Math.Max(worst, Math.Abs(s[k] - last)); last = s[k]; } } Ok(worst < .3 * 2 * Math.PI * 200 * 1.35 / 48000 * 1.05, $"changer de vitesse ne craque pas ({worst:0.0000})");
         }
-        Steady(song); Files(); Queue(); Console.WriteLine(bad == 0 ? "EFFETS ET IMPORT : TOUT EST BON" : bad + " ECHEC(S)"); return bad;
+        Kinds(song); Steady(song); Files(); Queue(); Console.WriteLine(bad == 0 ? "EFFETS ET IMPORT : TOUT EST BON" : bad + " ECHEC(S)"); return bad;
+    }
+
+    /// <summary>Styles de basses : chacun a son caractère, aucun ne dépasse le maximum ni ne claque quand on en change.</summary>
+    static void Kinds(string? song)
+    {
+        var seen = new System.Collections.Generic.List<double[]>(); for (int k = 0; k < Fx.Styles.Count; k++)
+        {
+            double top = 0, dc = 0; var at = new double[4]; foreach (var x in new[] { .25, 1, 3 })
+            {
+                using var e = new Engine(true) { BassStyle = k }; e.SetFx(x, 1, 0); var s = Tone(2, (40, .08), (90, .08), (2000, .05)); Of(e, "Boost")(s); top = Math.Max(top, s.Max(Math.Abs)); dc = Math.Max(dc, Math.Abs(s.Skip(96000).Where((_, i) => i % 2 == 0).Average())); double G(double hz, double amp) => 20 * Math.Log10(Amp(s, 48000, hz) / amp);
+                double lo = G(40, .08), hi = G(90, .08), mid = G(2000, .05); Console.WriteLine($"      {Fx.Styles[k].name} {x * 100:0} % : 40 Hz {lo:+0.0;-0.0} dB, 90 Hz {hi:+0.0;-0.0} dB, voix {mid:+0.0;-0.0} dB"); if (x == 1) { at[0] = lo; at[1] = hi; at[2] = mid; Ok(Math.Max(lo, hi) > mid + 4 || k == 4, $"{Fx.Styles[k].name} : du grave en plus"); }
+            }
+            seen.Add(at); Ok(top <= 1.0001 && dc < .02, $"{Fx.Styles[k].name} : crête {top:0.000}, décalage {dc:0.0000}");
+        }
+        Ok(seen[5][2] > seen[0][2] + 1, $"Remix : la voix reste plus claire que Classique ({seen[5][2]:0.0} contre {seen[0][2]:0.0} dB)");
+        Ok(seen[1][0] - seen[1][1] > seen[0][0] - seen[0][1] + 2, "Sub descend plus bas que Classique");
+        {
+            // Punch : l'attaque ressort plus que la tenue. 808 : plus d'harmoniques paires.
+            double Hit(int k) { using var e = new Engine(true) { BassStyle = k }; e.SetFx(.5, 1, 0); var s = new float[48000 * 2 * 2]; for (int i = 0; i < 96000; i++) { double t = i % 24000 / 48000.0; s[i * 2] = s[i * 2 + 1] = (float)(Math.Sin(2 * Math.PI * 60 * t) * (.03 + .1 * Math.Exp(-t * 18))); } Of(e, "Boost")(s); double E(int a, int b) => Math.Sqrt(Enumerable.Range(a, b - a).Average(i => (double)s[i * 2] * s[i * 2])); return E(72000, 75200) / E(88000, 95900); }
+            double h0 = Hit(0), h2 = Hit(2); Ok(h2 > h0 * 1.15, $"Punch : attaque {h2:0.00} contre {h0:0.00}");
+            double Even(int k) { using var e = new Engine(true) { BassStyle = k }; e.SetFx(1, 1, 0); var s = Tone(2, (50, .15)); Of(e, "Boost")(s); return Amp(s, 48000, 100) / Amp(s, 48000, 50); } double e0 = Even(0), e3 = Even(3); Ok(e3 > e0 + .03, $"808 : harmonique chaude {e3 * 100:0.0} % contre {e0 * 100:0.0} %");
+        }
+        {
+            using var e = new Engine(true); e.SetFx(1, 1, 0); var s = Tone(4, (55, .12)); var boost = Of(e, "Boost"); float worst = 0, last = 0, calm = 0; for (int b = 0; b < 400; b++) { if (b >= 100 && b % 15 == 0) e.BassStyle = b / 15 % Fx.Styles.Count; var part = s.AsSpan(b * 960, 960); boost(part); for (int i = 0; i < 960; i += 2) { float d = Math.Abs(part[i] - last); last = part[i]; if (b > 20 && b < 100) calm = Math.Max(calm, d); else if (b >= 100) worst = Math.Max(worst, d); } } Ok(worst < calm * 4 + .03, $"changer de style sans claquement ({worst:0.000} contre {calm:0.000})");
+            long m = GC.GetAllocatedBytesForCurrentThread(); var one = new float[960]; for (int i = 0; i < 50; i++) { e.BassStyle = i % Fx.Styles.Count; boost(one); } Ok(GC.GetAllocatedBytesForCurrentThread() - m < 8000, "sans rien allouer"); Ok(one.All(float.IsFinite), "silence après silence");
+        }
+        if (song == null) return; var d0 = DjTest.Load(song); for (int k = 0; k < Fx.Styles.Count; k++) { using var e = new Engine(true) { Volume = 1, Crossfade = 0, BassStyle = k }; e.Play(d0, 30, 0).Wait(); e.SetFx(3, 1, 0); var s = new float[960]; double sum = 0, top = 0; for (int i = 0; i < 1000; i++) { while (e.Starving) Thread.Sleep(1); e.Mix(s); foreach (var v in s) { sum += v * v; top = Math.Max(top, Math.Abs(v)); } } Ok(top <= 1 && double.IsFinite(sum), $"{Fx.Styles[k].name} à 300 % sur un vrai morceau : crête {top:0.00}, niveau {10 * Math.Log10(sum / 960000):0.0} dB"); }
     }
 
     static T Get<T>(Engine e, string n) => (T)typeof(Engine).GetField(n, In)!.GetValue(e)!;

@@ -1,12 +1,13 @@
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Threading; using System.Threading.Tasks;
 using Hibiki.Core; using Hibiki.Audio;
-Store.Dir = Path.Combine(Path.GetTempPath(), "hibiki-tests"); if (Directory.Exists(Store.Dir)) Directory.Delete(Store.Dir, true); Directory.CreateDirectory(Store.Dir);
+Store.Dir = Path.Combine(Path.GetTempPath(), "hibiki-tests-" + Environment.ProcessId); if (Directory.Exists(Store.Dir)) Directory.Delete(Store.Dir, true); Directory.CreateDirectory(Store.Dir);
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 int bad = 0; void Ok(bool c, string m) { if (!c) bad++; Console.WriteLine((c ? "ok    " : "ECHEC ") + m); }
 string Show(Track t) => $"{t.Title} | {t.Artist} | {t.Album} | {t.Seconds}s";
 
 if (args.Length > 1 && args[0] == "dj") return DjTest.Run(args[1], args.Length > 2 ? args[2] : null);
 if (args.Contains("effets")) return FxTest.Run(args.Length > 1 ? args[1] : null);
+if (args.Contains("biblio")) return SearchTest.Run() + TransferTest.Run();
 if (args.Contains("gouts")) return await Gouts.Run();
 if (args.Length > 1 && args[0] == "relecture") return await Relecture.Run(args[1]);
 var catalog = Task.Run(async () =>

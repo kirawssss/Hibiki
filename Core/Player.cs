@@ -50,7 +50,7 @@ public sealed partial class Player
     {
         // En mode DJ, un enchaînement qui ne se cale pas garde au moins un vrai fondu.
         double fade = S.Dj ? Math.Max(5, S.Crossfade) : S.Crossfade; bool fadeChanged = Engine.Crossfade != fade || (S.Dj && Engine.Normalize != S.Normalize); if (Engine.Normalize != S.Normalize) _bridge = null;
-        Engine.Crossfade = fade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Engine.SetEq(S.Eq); Engine.SetFx(S.BassBoost, S.Speed, S.Reverb);
+        Engine.Crossfade = fade; Engine.Normalize = S.Normalize; Engine.Volume = (float)S.Volume; Sound(Engine);
         if (fadeChanged && Engine.Loaded) PrepareNext();
     }
 
@@ -59,8 +59,26 @@ public sealed partial class Player
     public void SetFx(double? bass = null, double? speed = null, double? reverb = null)
     {
         bool rate = speed is { } v && v != S.Speed; if (bass is { } b) S.BassBoost = Math.Clamp(b, 0, Fx.MaxBass); if (speed is { } s) S.Speed = Math.Clamp(s, Fx.MinSpeed, Fx.MaxSpeed); if (reverb is { } r) S.Reverb = Math.Clamp(r, 0, 1);
-        Engine.SetFx(S.BassBoost, S.Speed, S.Reverb); Trial?.SetFx(S.BassBoost, S.Speed, S.Reverb); Store.Save(); FxChanged?.Invoke(); if (rate) StateChanged?.Invoke();
+        Sound(Engine); Sound(Trial); Store.Save(); FxChanged?.Invoke(); if (rate) StateChanged?.Invoke();
     }
+    void Sound(Engine? e) { if (e == null) return; e.SetEq(S.Eq); e.BassStyle = S.BassStyle; e.SetFx(S.BassBoost, S.Speed, S.Reverb); }
+    public void SetStyle(int style) { S.BassStyle = Math.Clamp(style, 0, Fx.Styles.Count - 1); if (S.BassBoost == 0) S.BassBoost = 1; SetFx(); }
+    public void SetEq(double[] v) { S.Eq = (double[])v.Clone(); SetFx(); }
+    /// <summary>Fait entendre le son d'origine tant que le bouton est tenu ; les réglages ne bougent pas.</summary>
+    public void Bypass(bool on) { foreach (var e in new[] { Engine, Trial }) if (on) { e?.SetEq(new double[10]); e?.SetFx(0, 1, 0); } else Sound(e); }
+
+    // ---- effets enregistrés ----
+
+    FxPreset? _worn;
+    FxPreset Now(string name) => new() { Name = name, Bass = S.BassBoost, Speed = S.Speed, Reverb = S.Reverb, Style = S.BassStyle, Eq = S.Eq.Any(g => g != 0) ? (double[])S.Eq.Clone() : null };
+    void Wear(FxPreset p) { S.BassStyle = Math.Clamp(p.Style, 0, Fx.Styles.Count - 1); S.Eq = p.Eq is { Length: 10 } q ? (double[])q.Clone() : new double[10]; SetFx(p.Bass, p.Speed, p.Reverb); }
+    public bool Wearing(FxPreset p) => Math.Abs(p.Bass - S.BassBoost) < .004 && Math.Abs(p.Speed - S.Speed) < .004 && Math.Abs(p.Reverb - S.Reverb) < .004 && (p.Style == S.BassStyle || p.Bass == 0) && (p.Eq ?? new double[10]).SequenceEqual(S.Eq);
+    /// <summary>Enregistre les réglages actuels ; un nom déjà pris est remplacé.</summary>
+    public FxPreset SavePreset(string name) { var p = Now(name); int i = S.FxPresets.FindIndex(x => x.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase)); if (i >= 0) S.FxPresets[i] = p; else S.FxPresets.Add(p); SetFx(); return p; }
+    public void DeletePreset(FxPreset p) { S.FxPresets.Remove(p); SetFx(); }
+    /// <summary>Applique un effet enregistré, ou remet le son d'avant s'il l'est déjà.</summary>
+    public void TogglePreset(FxPreset p) { if (Wearing(p)) { Wear(_worn is { } b && !Wearing(b) ? b : new()); return; } if (!S.FxPresets.Any(Wearing)) _worn = Now(""); Wear(p); }
+    public void ResetFx() => Wear(new() { Style = S.BassStyle });
     public string? FxName => Fx.Name(S.Speed, S.Reverb);
     /// <summary>Active une ambiance, ou revient à la normale si elle l'est déjà. Les basses ne changent pas.</summary>
     public void TogglePreset(string name) { if (FxName == name) { SetFx(speed: 1, reverb: 0); return; } foreach (var p in Fx.Presets) if (p.name == name) SetFx(speed: p.speed, reverb: p.reverb); }

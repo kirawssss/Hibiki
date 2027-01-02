@@ -40,12 +40,12 @@ public sealed class Shell : Panel
     {
         base.OnAttachedToVisualTree(e); It = this; var top = TopLevel.GetTopLevel(this)!;
         _top = top; if (top.InsetsManager is { } im) { im.DisplayEdgeToEdgePreference = true; im.SafeAreaChanged += Insets; Insets(im, null!); } else Inset(new(0, 6, 0, 0)); top.BackRequested += BackKey; if (top.InputPane is { } ip) ip.StateChanged += Keyboard;
-        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.FxChanged += Full.State; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer; Hub.Imports.Notice += Notice; St.SaveFailed += Unsaved;
+        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.FxChanged += Full.State; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Stale; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer; Hub.Imports.Notice += Notice; St.SaveFailed += Unsaved;
         Mode(); OnTrack(); OnState(); _tick.Start(); Offer();
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.FxChanged -= Full.State; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer; Hub.Imports.Notice -= Notice; St.SaveFailed -= Unsaved;
+        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.FxChanged -= Full.State; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Stale; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer; Hub.Imports.Notice -= Notice; St.SaveFailed -= Unsaved;
         if (_top is { } t) { if (t.InsetsManager is { } im) im.SafeAreaChanged -= Insets; t.BackRequested -= BackKey; if (t.InputPane is { } ip) ip.StateChanged -= Keyboard; _top = null; }
     }
     // Au tout début, Android donne des marges en pixels : on les relit une fois la taille connue.
@@ -148,7 +148,7 @@ public sealed class Shell : Panel
         bool fresh = _home != null && DateTime.Now - _homeAt < TimeSpan.FromMinutes(30); p.Set(Make(fresh));
         try
         {
-            async Task<Shelf?> You() { try { await Hub.Taste.Refresh(); return Hub.Taste.M.Mix.Count < 5 ? null : new Shelf { Title = "Pour toi", Cards = Hub.Taste.M.Mix.Take(20).Select(ToCard).ToList() }; } catch (Exception e) { Log.Write("Pour toi", e); return null; } }
+            async Task<Shelf?> You() { try { await Hub.Taste.Refresh(); Hub.Taste.Seen(Choice.Mix); return Hub.Taste.M.Mix.Count < 5 ? null : new Shelf { Title = "Pour toi", Cards = Hub.Taste.M.Mix.Take(20).Select(ToCard).ToList() }; } catch (Exception e) { Log.Write("Pour toi", e); return null; } }
             async Task<Shelf?> Like(Task first) { if (St.M.History.Take(60).MaxBy(t => St.M.Plays.GetValueOrDefault(t.Id)) is not { } s) return null; try { await first; var r = (await Hub.Taste.Around(s)).Where(t => !Hub.Taste.Resting(Hub.Taste.Key(t))).Take(20).Select(ToCard).ToList(); return new Shelf { Title = "Parce que tu écoutes " + s.Title, Cards = r }; } catch (Exception e) { Log.Write("Recommandations", e); return null; } }
             var you = You(); var like = Like(you); if (!fresh) { var h = HomeNow(); var c = ChartsNow(); await h; try { await c; } catch (Exception e) { Log.Write("Classements", e); } p.Set(Make(true)); }
             foreach (var s in new[] { await you, await like }) if (s is { Cards.Count: > 0 }) personal.Add(s); if (personal.Count > 0) p.Set(Make(true), false);
@@ -170,10 +170,24 @@ public sealed class Shell : Panel
     {
         var b = new TextBox { Text = text, PlaceholderText = hint, MaxLength = max, FontSize = 16, MinHeight = 48, Padding = new(16, 13), CornerRadius = new(16), BorderThickness = new(1), Background = Ui.Soft, VerticalContentAlignment = VerticalAlignment.Center }; foreach (var k in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) b.Resources[k] = Ui.B("#22FFFFFF"); b.Resources["TextControlBorderBrush"] = b.Resources["TextControlBorderBrushPointerOver"] = Ui.Line; b.Resources["TextControlBorderBrushFocused"] = Ui.Accent; return b;
     }
+    LibrarySearch? _mine;
+    List<object> Mine(string q, HashSet<string> ids)
+    {
+        _mine ??= new(St, () => Off.Wanted()); var o = new List<object>(); var r = _mine.Find(q, 12); var t = r.Tracks.Where(P.Usable).Take(4).ToList(); foreach (var x in t) ids.Add(x.Id);
+        var cards = r.Lists.Select(ToCard).Concat(r.Saved).Concat(r.Artists.Where(a => a.Id != null).Select(a => new Card { Kind = CardKind.Artist, Id = a.Id!, Title = a.Name, Subtitle = "Artiste", Thumb = a.Thumb })).DistinctBy(c => c.Id).Take(8).ToList();
+        if (t.Count == 0) { if (cards.Count > 0) o.Add(new Shelf { Title = "Dans ta bibliothèque", Cards = cards }); return o; } o.Add(new Head("Dans ta bibliothèque")); o.AddRange(t.Select(x => (object)new Row(x, new() { x }, 0))); if (cards.Count > 0) o.Add(new Shelf { Title = "Tes playlists, albums et artistes", Cards = cards }); return o;
+    }
+    /// <summary>À chaque lettre : la bibliothèque répond tout de suite, YouTube suit quand la frappe se calme.</summary>
+    void Instant(string q)
+    {
+        if (_page is not { Key: "search" } p || q.Length < 2 || Off.Active || Importer.Spotify(q) != null) return; var l = Mine(q, new()); if (l.Count == 0) return; _search?.Cancel(); _searching = null; l.Add(new Bones(true)); p.Set(l, false);
+    }
+    void Stale() => _mine?.Dirty();
     public void GoSearch(string q = "")
     {
+        Stale();
         if (!_typeSet) { _typeSet = true; _type.Tick += (_, _) => { _type.Stop(); if (_page?.Key == "search") _ = Search(_box!.Text?.Trim() ?? "", false); }; }
-        _box = Input("Titres, artistes, albums, ou un lien", q); _box.Margin = new(18, 6, 18, 10); var box = _box; box.TextChanged += (_, _) => { _type.Stop(); _type.Start(); }; box.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Return) { e.Handled = true; HideKeyboard(); _type.Stop(); _ = Search(box.Text?.Trim() ?? "", true); } };
+        _box = Input("Titres, artistes, albums, ou un lien", q); _box.Margin = new(18, 6, 18, 10); var box = _box; box.TextChanged += (_, _) => { _type.Stop(); _type.Start(); Instant(box.Text?.Trim() ?? ""); }; box.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Return) { e.Handled = true; HideKeyboard(); _type.Stop(); _ = Search(box.Text?.Trim() ?? "", true); } };
         Push("search", Ui.Stack(0, Blocs.Make(new Big("Recherche")), box)); if (q.Length > 0) _ = Search(q, true); else _page!.Set(Idle());
     }
     void HideKeyboard() => TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
@@ -185,22 +199,22 @@ public sealed class Shell : Panel
         if (_page is not { Key: "search" } p) return; if (commit && q == _searching && _search is { IsCancellationRequested: false } && q.Length > 0) { St.Searched(q); return; }
         _searching = null; _search?.Cancel(); var cts = _search = new(); var ct = cts.Token; if (q.Length == 0) { p.Set(Idle(), false); return; }
         if (Importer.Spotify(q) != null) { _box!.Text = ""; _type.Stop(); await Import(q); return; }
-        if (Off.Active) { var mine = Off.Wanted().Concat(St.M.History).DistinctBy(t => t.Id).Where(t => P.Usable(t) && Has(t, q)).Take(100).ToList(); var o = new List<object> { new Head("Dans tes titres hors ligne") }; if (mine.Count == 0) o.Add(new Note("Aucun résultat hors ligne", "Seuls tes titres téléchargés sont disponibles sans connexion.")); o.AddRange(Rows(mine)); p.Set(o, false); return; }
+        if (Off.Active) { _mine ??= new(St, () => Off.Wanted()); var mine = _mine.Find(q, 1000).Tracks.Where(P.Usable).Take(100).ToList(); var o = new List<object> { new Head("Dans tes titres hors ligne") }; if (mine.Count == 0) o.Add(new Note("Aucun résultat hors ligne", "Seuls tes titres téléchargés sont disponibles sans connexion.")); o.AddRange(Rows(mine)); p.Set(o, false); return; }
         var (vid, list) = YtMusic.ParseLink(q); if (list != null && !list.StartsWith("RD")) { _box!.Text = ""; _type.Stop(); OpenCard(new Card { Kind = CardKind.Playlist, Id = "VL" + list, Title = "Playlist" }); return; }
         if (vid != null) { _box!.Text = ""; _type.Stop(); int asked = ++P.Asked; try { var r = await YtMusic.Radio(vid); if (asked != P.Asked) return; if (r.FirstOrDefault(t => t.Id == vid) is { } t) P.Play(new[] { t }, 0); else Say("Cette vidéo n'est pas lisible"); } catch (Exception e) { Log.Write("Lien", e); Say("Ce lien n'a pas pu être ouvert"); } return; }
-        _searching = q; if (commit) St.Searched(q); p.Set(new() { new Bones(true) }, false);
+        _searching = q; if (commit) St.Searched(q); var known = new HashSet<string>(); var own = Mine(q, known); p.Set(new(own) { new Bones(true) }, false);
         try
         {
             async Task<T?> Try<T>(Task<T> t) { try { return await t; } catch (HttpRequestException e) { Log.Write("Recherche", e); return default; } }
             var sug = YtMusic.Suggest(q, ct); var songs = YtMusic.Search(q, YtMusic.Songs, ct); var top = YtMusic.Search(q, null, ct); _ = Task.WhenAll(sug, songs, top).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-            var tracks = (await songs).tracks; ct.ThrowIfCancellationRequested(); if (tracks.Count > 0) Hub.Cache.Hint(tracks[0]); var best = (await Try(top)).cards?.FirstOrDefault(); var s = await Try(sug); ct.ThrowIfCancellationRequested(); var l = new List<object>();
+            var tracks = (await songs).tracks; ct.ThrowIfCancellationRequested(); if (tracks.Count > 0) Hub.Cache.Hint(tracks[0]); var best = (await Try(top)).cards?.FirstOrDefault(); var s = await Try(sug); ct.ThrowIfCancellationRequested(); var l = new List<object>(own); var news = tracks.Where(t => !known.Contains(t.Id)).ToList();
             if (s is { Count: > 1 } && !commit) l.Add(new Chips(s.Where(x => !x.Equals(q, StringComparison.CurrentCultureIgnoreCase)).Take(4).ToList(), Query)); if (best != null && best.Kind != CardKind.Song) { l.Add(new Head("Meilleur résultat")); l.Add(new Any(() => Best(best))); }
-            if (tracks.Count > 0) { l.Add(new Head("Titres")); l.AddRange(tracks.Take(commit ? 20 : 8).Select(t => (object)new Row(t, new() { t }, 0))); } if (tracks.Count == 0 && best == null) { _searching = null; l.Add(new Note("Aucun résultat pour « " + q + " »", "Vérifie l'orthographe ou essaie avec le nom de l'artiste.")); p.Set(l, false); return; }
-            p.Set(new(l) { new Bones(false) }, false); if (!commit) await Task.Delay(900, ct); var rest = new[] { ("Artistes", YtMusic.Artists), ("Albums", YtMusic.Albums), ("Playlists", YtMusic.Playlists) }.Select(x => (x.Item1, t: Try(YtMusic.Search(q, x.Item2, ct)))).ToList(); int at = l.FindIndex(x => x is Head { Text: "Titres" }) + 7; var shelves = new List<object>();
+            if (news.Count > 0) { l.Add(new Head("Titres")); l.AddRange(news.Take(commit ? 20 : 8).Select(t => (object)new Row(t, new() { t }, 0))); } if (tracks.Count == 0 && best == null) { _searching = null; l.Add(new Note("Aucun résultat pour « " + q + " »", "Vérifie l'orthographe ou essaie avec le nom de l'artiste.")); p.Set(l, false); return; }
+            p.Set(new(l) { new Bones(false) }, false); if (!commit) await Task.Delay(900, ct); var rest = new[] { ("Artistes", YtMusic.Artists), ("Albums", YtMusic.Albums), ("Playlists", YtMusic.Playlists) }.Select(x => (x.Item1, t: Try(YtMusic.Search(q, x.Item2, ct)))).ToList(); int at = l.FindIndex(x => x is Head { Text: "Titres" }); at = at < 0 ? l.Count : at + 7; var shelves = new List<object>();
             foreach (var (n, t) in rest) if ((await t).cards is { Count: > 0 } c) shelves.Add(new Shelf { Title = n, Cards = c }); if (ct.IsCancellationRequested) return; _searching = null; l.InsertRange(Math.Clamp(at, 0, l.Count), shelves); p.Set(l, false);
         }
         catch (Exception) when (ct.IsCancellationRequested) { }
-        catch (Exception e) { _searching = null; Log.Write("Recherche", e); p.Set(new() { Failed(e, () => _ = Search(q, commit)) }, false); }
+        catch (Exception e) { _searching = null; Log.Write("Recherche", e); p.Set(new(own) { Failed(e, () => _ = Search(q, commit)) }, false); }
     }
     static Control Best(Card c) => new Press(Ui.Cols("Auto,*", new Cover(c.Thumb, 84, c.Kind == CardKind.Artist ? 42 : 14, 300), Ui.Stack(4, Ui.Text(c.Title, 20, null, FontWeight.Bold), Ui.Text(c.Subtitle, 14, Ui.Ink2)).M(16, 14)), () => It.OpenCard(c)) { Background = Ui.Soft, CornerRadius = new(20), Padding = new(14), Margin = new(18, 0) };
     static bool Has(Track t, string q) => System.Globalization.CultureInfo.CurrentCulture.CompareInfo is var c && q.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => c.IndexOf($"{t.Title} {t.Artist} {t.Album}", w, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
@@ -214,20 +228,32 @@ public sealed class Shell : Panel
 
     // ---- pour toi ----
 
+    Choice _kind = Choice.Mix;
+    static readonly (Choice kind, string name, string help)[] Kinds = { (Choice.Mix, "Pour toi", ""), (Choice.Never, "Jamais écoutés", "Des titres que tu n'as jamais lancés"), (Choice.New, "À découvrir", "Rien de ta bibliothèque, mais proche de tes goûts"), (Choice.Known, "Mes valeurs sûres", "Ce que tu aimes déjà, en variant"), (Choice.Surprise, "Surprends-moi", "Des artistes que tu n'écoutes pas encore") };
     public void GoForYou()
     {
-        var tk = Hub.Taste; var p = Push("foryou"); bool busy = false;
+        var tk = Hub.Taste; var p = Push("foryou"); bool busy = false; int turn = 0; var kind = _kind; var shown = new List<Track>(); double slid = 0;
         List<object> Make()
         {
-            var l = tk.M.Mix.Where(P.Usable).ToList(); int n = l.Count(t => t.Fresh); var o = new List<object> { new Big("Pour toi", (Ico.Sync, "Renouveler", () => _ = Load(true))) }; if (l.Count > 0) o.Add(new Any(() => Intro(l, n)));
-            if (l.Count > 0) o.AddRange(Rows(l)); else if (busy) o.Add(new Bones(true)); else o.Add(new Note("Hibiki ne te connaît pas encore", "Écoute ou aime quelques titres, et cette page se remplira avec ce qui te ressemble.", "Chercher un titre", () => Tab("search"))); return o;
+            var l = (kind == Choice.Mix ? tk.M.Mix : shown).Where(P.Usable).ToList(); if (l.Count > 0) tk.Seen(kind); int n = l.Count(t => t.Fresh); var o = new List<object> { new Big("Pour toi", (Ico.Sync, "Renouveler", () => _ = Load(true))), new Any(Choices) }; if (l.Count > 0) o.Add(new Any(() => Intro(l, n)));
+            if (l.Count > 0) o.AddRange(Rows(l)); else if (busy) o.Add(new Bones(true)); else if (kind != Choice.Mix && tk.M.Mix.Count > 0) o.Add(new Note("Rien à proposer ici pour l'instant", "Écoute encore quelques titres, ou essaie un autre choix au-dessus.")); else o.Add(new Note("Hibiki ne te connaît pas encore", "Écoute ou aime quelques titres, et cette page se remplira avec ce qui te ressemble.", "Chercher un titre", () => Tab("search"))); return o;
+        }
+        Control Choices()
+        {
+            var s = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Margin = new(18, 0, 18, 0) }; var v = new ScrollViewer { Content = s, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Margin = new(0, 2, 0, 8) };
+            foreach (var k in Kinds) { bool on = k.kind == kind; var b = new Press(Ui.Text(k.name, 14, on ? Ui.OnAccent : Ui.Ink, FontWeight.SemiBold), () => { if (kind == k.kind) return; slid = v.Offset.X; _kind = kind = k.kind; _ = Load(false); }) { Background = on ? Ui.AccentGrad : Ui.Soft, CornerRadius = new(19), Padding = new(15, 9) }; Avalonia.Automation.AutomationProperties.SetName(b, k.name); s.Children.Add(b); } v.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => v.Offset = new(slid, 0), DispatcherPriority.Loaded); return v;
         }
         Control Intro(List<Track> l, int n)
         {
             var sl = new Slider { Minimum = 0, Maximum = 1, Value = Hub.S.Discovery }; Avalonia.Automation.AutomationProperties.SetName(sl, "Part de découvertes"); var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) }; wait.Tick += (_, _) => { wait.Stop(); _ = Load(true); }; sl.ValueChanged += (_, _) => { Hub.S.Discovery = sl.Value; St.Save(); wait.Stop(); wait.Start(); };
-            return Ui.Stack(6, Ui.Text(Count(l) + (n > 0 ? $"  •  {n} découverte{(n > 1 ? "s" : "")}" : ""), 14, Ui.Ink2), Ui.Cols("Auto,Auto", Ui.Pill("Lecture", () => P.Play(l, 0, false), true, Ico.Play), Ui.Icon(Ico.Shuffle, "Lecture aléatoire", () => P.Play(l, -1, true)).M(8)), Ui.Cols("Auto,*,Auto", Ui.Text("Connus", 13, Ui.Ink3), sl.M(12, 0, 12, 0), Ui.Text("Découvertes", 13, Ui.Ink3))).M(18, 0, 18, 8);
+            var play = Ui.Cols("Auto,Auto", Ui.Pill("Lecture", () => P.Play(l, 0, false), true, Ico.Play), Ui.Icon(Ico.Shuffle, "Lecture aléatoire", () => P.Play(l, -1, true)).M(8)); if (kind != Choice.Mix) return Ui.Stack(6, Ui.Text(Kinds.First(k => k.kind == kind).help + "  •  " + Count(l), 14, Ui.Ink2, wrap: true), play).M(18, 0, 18, 8);
+            return Ui.Stack(6, Ui.Text(Count(l) + (n > 0 ? $"  •  {n} découverte{(n > 1 ? "s" : "")}" : ""), 14, Ui.Ink2), play, Ui.Cols("Auto,*,Auto", Ui.Text("Connus", 13, Ui.Ink3), sl.M(12, 0, 12, 0), Ui.Text("Découvertes", 13, Ui.Ink3))).M(18, 0, 18, 8);
         }
-        async Task Load(bool force) { if (busy) return; busy = true; if (tk.M.Mix.Count == 0) p.Set(Make(), false); try { await tk.Refresh(force); } catch (Exception e) { Log.Write("Pour toi", e); } busy = false; if (_page == p) { p.Set(Make(), force); if (force) Say("Nouvelle sélection prête"); } }
+        async Task Load(bool force)
+        {
+            if (busy && force) return; int mine = ++turn; var asked = kind; busy = true; if (asked != Choice.Mix) shown = tk.M.Others.GetValueOrDefault(asked)?.Tracks ?? new(); if (asked != Choice.Mix || tk.M.Mix.Count == 0 || !force) p.Set(Make(), false);
+            try { var l = await tk.Select(asked, force); if (mine != turn) return; shown = l; } catch (Exception e) { Log.Write("Pour toi", e); } if (mine != turn) return; busy = false; if (_page == p) { p.Set(Make(), force); if (force) Say("Nouvelle sélection prête"); }
+        }
         p.Rebuild = Make; p.Set(Make()); _ = Load(false);
     }
 
@@ -310,8 +336,30 @@ public sealed class Shell : Panel
         }
         catch (FormatException e) { Say(e.Message); } catch (Exception e) { Log.Write("Import d'un fichier", e); Say("Ce fichier n'a pas pu être lu."); }
     }
+    /// <summary>Android enregistre où l'utilisateur veut ; l'iPhone passe par son panneau de partage.</summary>
+    public async void SaveLibrary()
+    {
+        try
+        {
+            using var m = new System.IO.MemoryStream(); Transfer.Export(St, Hub.Taste, m); var name = $"Hibiki {DateTime.Now:yyyy-MM-dd}.hibiki"; var sp = TopLevel.GetTopLevel(this)!.StorageProvider;
+            if (!sp.CanSave) { var dir = System.IO.Path.Combine(Store.Dir, "partage"); System.IO.Directory.CreateDirectory(dir); foreach (var old in System.IO.Directory.GetFiles(dir)) System.IO.File.Delete(old); var file = System.IO.Path.Combine(dir, name); await System.IO.File.WriteAllBytesAsync(file, m.ToArray()); if (!Device.It.Share(file)) Say("Ce téléphone n'a pas pu partager le fichier."); return; }
+            using var f = await sp.SaveFilePickerAsync(new() { Title = "Enregistrer ma bibliothèque", SuggestedFileName = name }); if (f == null) return; await using (var s = await f.OpenWriteAsync()) { m.Position = 0; await m.CopyToAsync(s); } Say("Fichier enregistré. Ouvre-le dans Hibiki sur ton autre appareil.");
+        }
+        catch (Exception e) { Log.Write("Export de la bibliothèque", e); Say("Le fichier n'a pas pu être enregistré."); }
+    }
+    public async Task TakeLibrary(System.IO.Stream s)
+    {
+        var (b, covers) = await Task.Run(() => { var x = Transfer.Read(s, out var c); return (x, c); }); var sum = Transfer.Compare(b, St);
+        ToggleSwitch Box(string name, bool on, bool can) { var t = new ToggleSwitch { IsChecked = on && can, IsVisible = can, OnContent = null, OffContent = null, MinWidth = 0 }; Avalonia.Automation.AutomationProperties.SetName(t, name); return t; }
+        var tastes = Box("Reprendre mes goûts", true, sum.Tastes); var sound = Box("Reprendre les réglages du son", false, sum.Sound); Control L(string t, ToggleSwitch x) { var g = Ui.Cols("*,Auto", Ui.Text(t, 15), x); g.IsVisible = x.IsVisible; return g; }
+        Sheet.Body("Reprendre cette bibliothèque ?", Transfer.Tell(sum) + "\n\nRien de ce que tu as ici n'est effacé. Les musiques téléchargées ne sont pas dans le fichier.", Ui.Stack(4, L("Reprendre mes goûts", tastes), L("Reprendre les réglages du son", sound)), "Reprendre", () =>
+        {
+            try { Transfer.Merge(b, covers, St, Hub.Taste, sound.IsChecked == true, tastes.IsChecked == true); P.Apply(); P.SetFx(); Tab("library"); Say("Ta bibliothèque est à jour"); } catch (Exception e) { Log.Write("Import de la bibliothèque", e); Say("Ce fichier n'a pas pu être repris."); }
+        });
+    }
     public async Task ImportFrom(string name, System.IO.Stream s)
     {
+        if (name.EndsWith(Transfer.Extension, StringComparison.OrdinalIgnoreCase)) { await TakeLibrary(s); return; }
         int bad = 0; var all = await Task.Run(() => ImportFile.Read(name, s, out bad)); await Take(all, bad == 0 ? "" : bad == 1 ? " Attention, un fichier abîmé a été laissé de côté." : $" Attention, {bad} fichiers abîmés ont été laissés de côté.");
     }
     async Task Take(List<Playlist> all, string more, bool cut = false)

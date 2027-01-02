@@ -118,6 +118,7 @@ public static class Menus
         if (t.ArtistId != null) m.Items.Add(Item("Voir l'artiste", Ico.Person, () => W.OpenCard(new Card { Kind = CardKind.Artist, Id = t.ArtistId, Title = t.Artist })));
         if (t.AlbumId != null) m.Items.Add(Item("Voir l'album", Ico.Album, () => W.OpenCard(new Card { Kind = CardKind.Album, Id = t.AlbumId, Title = t.Album ?? "", Thumb = t.Thumb })));
         bool ban = W.Taste.IsBanned(t); m.Items.Add(Item(ban ? "Recommander à nouveau" : "Ne plus recommander", Ico.Cancel, () => { W.Taste.Ban(t, !ban); W.Say(ban ? $"« {t.Title} » pourra revenir" : $"« {t.Title} » ne sera plus proposé", ban ? null : "Annuler", ban ? null : () => W.Taste.Ban(t, false)); }));
+        bool mute = W.Taste.IsMuted(t); if (t.Artist.Length > 0) m.Items.Add(Item(mute ? "Reproposer cet artiste" : "Pas cet artiste pendant 30 jours", Ico.Person, () => { W.Taste.Mute(t, mute ? 0 : 30); W.Say(mute ? "Cet artiste peut revenir dans les propositions" : "Cet artiste ne sera plus proposé pendant 30 jours", mute ? null : "Annuler", mute ? null : () => W.Taste.Mute(t, 0)); }));
         bool single = W.Offline.IsSingle(t.Id);
         if (single || W.Offline.Of(t.Id) != Saved.Yes) m.Items.Add(Item(single ? "Supprimer le téléchargement" : "Télécharger", Ico.Download, () => W.Offline.Toggle(t)));
         if (own != null) m.Items.Add(Item("Retirer de cette playlist", Ico.Delete, () => W.RemoveFrom(own, t, index)));
@@ -482,19 +483,25 @@ static class SettingsView
         Row("Continuer avec des titres similaires", "Quand la file se termine, Hibiki enchaîne dans le même style, en évitant ce que tu viens d'entendre.", Toggle(st.Autoplay, "Titres similaires", v => { st.Autoplay = v; p.PrepareNext(); }));
         static Slider Share(double v, Action<double> set) { var s = new Slider { Minimum = 0, Maximum = 1, Value = v, Width = 190, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(s, "Part de découvertes"); s.ValueChanged += (_, _) => set(s.Value); return s; }
         void Head(string t) { var h = Ui.Text(t, 20, "Ink", FontWeights.SemiBold); h.Margin = new(0, 10, 0, 16); root.Children.Add(h); }
-        Head("Égaliseur"); var eq = new EqView { Width = 690, HorizontalAlignment = HorizontalAlignment.Left }; eq.Set(st.Eq, false); var chips = new WrapPanel { Margin = new(0, 0, 0, 12) };
-        void SetEq(double[] v) { st.Eq = v; p.Engine.SetEq(v); p.Store.Save(); }
-        eq.Edited += SetEq;
-        foreach (var (n, v) in new (string, double[])[] { ("Neutre", new double[10]), ("Basses", new double[] { 6, 5.5, 4.5, 2.5, 0, 0, 0, 0, 0, 0 }), ("Voix", new double[] { -3, -2, -1, 1, 3, 4, 3.5, 2, 0, -1 }), ("Aigus", new double[] { 0, 0, 0, 0, 0, 1, 2.5, 4, 5, 5.5 }), ("Rock", new double[] { 4, 3, 1.5, 0, -1, -.5, 1, 2.5, 3.5, 3.5 }), ("Électro", new double[] { 5, 4.5, 2, 0, -1.5, 0, 1, 2, 3.5, 4 }), ("Nuit", new double[] { -6, -4, -2, 0, 1, 1.5, 1, 0, -2, -4 }) })
-        { var c = Ui.Pill(n, () => { var k = (double[])v.Clone(); eq.Set(k); SetEq(k); }); c.Height = 34; c.FontSize = 13; c.Padding = new(14, 0, 14, 0); c.Margin = new(0, 0, 8, 8); chips.Children.Add(c); }
+        Head("Égaliseur"); var eq = new EqView { Width = 690, HorizontalAlignment = HorizontalAlignment.Left }.Bind(p); var chips = new WrapPanel { Margin = new(0, 0, 0, 12) };
+        foreach (var (n, v) in EqView.Presets) { var c = Ui.Pill(n, () => p.SetEq(v)); c.Height = 34; c.FontSize = 13; c.Padding = new(14, 0, 14, 0); c.Margin = new(0, 0, 8, 8); chips.Children.Add(c); }
         root.Children.Add(chips); eq.Margin = new(0, 0, 0, 26); root.Children.Add(eq);
         Head("Apparence");
+        var icons = new WrapPanel { Width = 290 }; Action? ring = null; foreach (var (key, name) in AppIcon.All)
+        {
+            var b = new Button { Width = 50, Height = 50, Margin = new(0, 0, 8, 8), ToolTip = name, Cursor = System.Windows.Input.Cursors.Hand, Style = Ui.Res<Style>("IconBtn"), Content = new Image { Source = AppIcon.Image(key), Width = 38, Height = 38 } }; RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.HighQuality); System.Windows.Automation.AutomationProperties.SetName(b, "Icône " + name);
+            ring += () => { bool on = AppIcon.Known(st.AppIcon) == key; if (on) b.SetResourceReference(Control.BackgroundProperty, "AccentGrad"); else b.ClearValue(Control.BackgroundProperty); System.Windows.Automation.AutomationProperties.SetItemStatus(b, on ? "Choisie" : ""); }; b.Click += (_, _) => { w.SetIcon(key); ring!(); }; icons.Children.Add(b);
+        }
+        ring!(); Row("Icône de l'application", "Dans la fenêtre, la barre des tâches et sur tes raccourcis.", icons);
         Row("Animations", "Fond vivant, entrées en cascade, spectre et ressorts. À couper pour économiser la batterie.", Toggle(st.Motion, "Animations", v => { st.Motion = v; w.ApplyMotion(); }));
         Row("Réseau de points", "Les points reliés en fond, comme dans Hikari. Ils suivent la souris et réagissent aux basses.", Toggle(st.Graph, "Réseau de points", v => { st.Graph = v; w.ApplyMotion(); }));
         Row("Couleurs de la pochette", "L'interface prend les couleurs du titre en cours. Sinon, elle reste violette.", Toggle(st.CoverColors, "Couleurs de la pochette", v => { st.CoverColors = v; w.Recolor(); }));
         Head("Recommandations");
         Row("Découvertes", "Plus à gauche, des titres que tu connais. Plus à droite, des nouveautés.", Share(st.Discovery, v => { st.Discovery = v; p.Store.Save(); }));
         Row("Ce que Hibiki a appris", "Tes goûts sont calculés et gardés uniquement sur cet ordinateur.", Ui.Pill("Oublier", async () => { if (await w.Confirm("Oublier tes goûts ?", "Les recommandations repartiront de zéro. Tes titres aimés et tes playlists ne changent pas.", "Oublier")) { w.Taste.Forget(); w.Say("C'est oublié"); } }));
+        Head("Changer d'appareil");
+        Row("Enregistrer ma bibliothèque", "Un fichier avec tes playlists, titres aimés, effets et goûts, à ouvrir dans Hibiki sur un autre ordinateur ou ton téléphone. Aucun compte.", Ui.Pill("Enregistrer", w.SaveLibrary));
+        Row("Reprendre une bibliothèque", "Ajoute ce qui manque ici, sans rien effacer.", Ui.Pill("Choisir un fichier", w.PickLibrary));
         Head("Hors ligne");
         Row("Mode hors ligne", "N'utilise que les titres téléchargés, sans aucune connexion.", Toggle(st.OfflineMode, "Mode hors ligne", v => w.Offline.SetMode(v)));
         var kept = Ui.Text($"{p.Cache.OfflineSize() / 1e6:0} Mo", 14, "Ink2"); Row("Titres téléchargés", "Ils ne sont jamais effacés automatiquement.", kept);

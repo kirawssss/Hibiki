@@ -59,7 +59,7 @@ public sealed partial class Player
     public async Task<bool> Try(Scene s)
     {
         StopTrial(false); int v = ++_trialVer; bool was = WantPlay; if (await Whole(s.A) is not { } da || await Whole(s.B) is not { } db || v != _trialVer) return false;
-        var e = new Engine(Engine.Silent) { Volume = Engine.Volume, Normalize = Engine.Normalize, Crossfade = Math.Max(1, Engine.Crossfade) }; e.SetEq(S.Eq); e.SetFx(S.BassBoost, S.Speed, S.Reverb); if (WantPlay) Toggle();
+        var e = new Engine(Engine.Silent) { Volume = Engine.Volume, Normalize = Engine.Normalize, Crossfade = Math.Max(1, Engine.Crossfade) }; Sound(e); if (WantPlay) Toggle();
         Trial = e; _trialOf = s.G; _trialWas = was; double at = Math.Max(0, (s.G.OutAt + s.G.Lead) / (double)TrackData.Rate - 6);
         if (!await e.Play(da, at, 0) || v != _trialVer) return false; e.SetNext(db, null, s.G);
         _trialTick = new(DispatcherPriority.Normal, _ui) { Interval = TimeSpan.FromMilliseconds(150) };
