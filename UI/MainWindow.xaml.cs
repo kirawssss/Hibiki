@@ -66,7 +66,7 @@ public partial class MainWindow : Window
 
         ToastBtn.Click += (_, _) => { var a = _toastAct; _toastAct = null; _toast?.Stop(); Ui.Fade(Toast, 0, 160); Toast.IsHitTestVisible = false; a?.Invoke(); };
         OffPill.Click += (_, _) => { if (_store.Settings.OfflineMode) Offline.SetMode(false); else { Say("Nouvel essai de connexion…"); _ = Offline.Probe(); } };
-        Offline.Notice += m => Say(m); Offline.Changed += Badge; Offline.ModeChanged += Mode;
+        Imports = new ImportQueue(_store); Imports.Notice += m => Say(m); Imports.Step += () => ImportStep?.Invoke(); _store.SaveFailed += () => Dispatcher.BeginInvoke(() => Say("Hibiki n'arrive pas à enregistrer ta bibliothèque. Vérifie la place sur le disque.")); Offline.Notice += m => Say(m); Offline.Changed += Badge; Offline.ModeChanged += Mode;
         PreviewMouseMove += (_, e) => { var q = e.GetPosition(Root); Graph.Mouse(q, true); _spotTo = q; _moved = DateTime.Now; if (!_frames) Ambient(); if (Spot.Opacity == 0) { _spotAt = q; Ui.Fade(Spot, 1, 500); } };
         MouseLeave += (_, _) => { Graph.Mouse(new(-999, -999), false); Ui.Fade(Spot, 0, 500); }; PreviewMouseLeftButtonDown += (_, e) => { if (_store.Settings.Graph && Ui.Motion && Ui.Parent<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject) == null) Graph.Shock(e.GetPosition(Root)); };
         Now = new NowPlaying(this); Full.Children.Add(Now);
@@ -460,22 +460,16 @@ public partial class MainWindow : Window
 
     public FxBar Fx { get; }
     internal Button PlayButton => _playBtn;
-    public bool Importing { get; private set; }
-    public async Task Import(string link)
-    {
-        if (Importing) { Say("Un import est déjà en cours"); return; } if (Offline.Active) { Say("Il faut une connexion pour importer une playlist"); return; } Say("Lecture de la playlist…", stay: true); Playlist l;
-        try { l = await Importer.Read(link); }
-        catch (FormatException e) { Say(e.Message); return; } catch (Exception e) { Log.Write("Import", e); Say("Cette playlist n'a pas pu être lue. Réessaie dans un moment."); return; }
-        _store.M.Playlists.Insert(0, l); _store.Save(true); GoList(l);
-        if (l.Pending.Count == 0) { Say($"{l.Tracks.Count} titres importés"); return; }
-        if (l.Pending.Count == 100) Say("Spotify ne montre que les 100 premiers titres d'une playlist. Un fichier permet de tout importer.", "Voir", GoImport); else Say($"Import de {l.Pending.Count} titres. Tu peux continuer à écouter pendant ce temps."); await Resume(l);
-    }
+    public ImportQueue Imports { get; }
+    public bool Importing => Imports.Busy;
+    public Task Import(string link) => ImportLinks(new[] { link });
 
     public async Task ImportLinks(IReadOnlyList<string> links)
     {
-        if (links.Count == 1) { await Import(links[0]); return; } if (Importing) { Say("Un import est déjà en cours"); return; } if (Offline.Active) { Say("Il faut une connexion pour importer une playlist"); return; }
-        var all = new List<Playlist>(); int bad = 0; for (int i = 0; i < links.Count; i++) { Say($"Lecture des playlists, {i + 1} sur {links.Count}…", stay: true); try { all.Add(await Importer.Read(links[i])); } catch (Exception e) { bad++; if (e is not FormatException) Log.Write("Import", e); } }
-        if (all.Count == 0) { Say("Aucun de ces liens n'a pu être lu"); return; } await Take(all, bad == 0 ? "" : bad == 1 ? " Un lien n'a pas pu être lu." : $" {bad} liens n'ont pas pu être lus.");
+        if (Offline.Active) { Say("Il faut une connexion pour importer une playlist"); return; }
+        var all = new List<Playlist>(); int bad = 0; string? why = null;
+        for (int i = 0; i < links.Count; i++) { Say(links.Count == 1 ? "Lecture de la playlist…" : $"Lecture des playlists, {i + 1} sur {links.Count}…", stay: true); try { all.Add(await Importer.Read(links[i])); } catch (FormatException e) { bad++; why = e.Message; } catch (Exception e) { bad++; Log.Write("Import", e); why = "Cette playlist n'a pas pu être lue. Réessaie dans un moment."; } }
+        if (all.Count == 0) { Say(links.Count == 1 ? why! : "Aucun de ces liens n'a pu être lu"); return; } await Take(all, bad == 0 ? "" : bad == 1 ? " Un lien n'a pas pu être lu." : $" {bad} liens n'ont pas pu être lus.", all.Any(l => l.Pending.Count == 100));
     }
 
     public async void PickImport()
@@ -484,24 +478,19 @@ public partial class MainWindow : Window
     }
     public async Task ImportFiles(IReadOnlyList<string> files)
     {
-        var all = new List<Playlist>(); string? why = null; foreach (var f in files) try { all.AddRange(await Task.Run(() => { using var s = System.IO.File.OpenRead(f); return ImportFile.Read(System.IO.Path.GetFileName(f), s); })); } catch (FormatException e) { why = e.Message; } catch (Exception e) { Log.Write("Import d'un fichier", e); why = "Ce fichier n'a pas pu être lu."; }
-        if (all.Count == 0) { Say(why ?? "Ce fichier n'a pas pu être lu."); return; } await Take(all, "");
+        var all = new List<Playlist>(); string? why = null; int bad = 0;
+        foreach (var f in files) try { all.AddRange(await Task.Run(() => { using var s = System.IO.File.OpenRead(f); var l = ImportFile.Read(System.IO.Path.GetFileName(f), s, out int b); bad += b; return l; })); } catch (FormatException e) { bad++; why = e.Message; } catch (Exception e) { bad++; Log.Write("Import d'un fichier", e); why = "Ce fichier n'a pas pu être lu."; }
+        if (all.Count == 0) { Say(why ?? "Ce fichier n'a pas pu être lu."); return; } await Take(all, bad == 0 ? "" : bad == 1 ? " Attention, un fichier abîmé a été laissé de côté." : $" Attention, {bad} fichiers abîmés ont été laissés de côté.");
     }
-    async Task Take(List<Playlist> all, string more)
+    async Task Take(List<Playlist> all, string more, bool cut = false)
     {
-        _store.M.Playlists.InsertRange(0, all); _store.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); int n = all.Sum(l => l.Pending.Count); Say($"{all.Count} playlist{(all.Count > 1 ? "s" : "")}, {n} titres à chercher.{more} Tu peux continuer à écouter pendant ce temps.");
-        if (Offline.Active || Importing) return; foreach (var l in all) { if (!_store.M.Playlists.Contains(l) || l.Pending.Count == 0) continue; await Resume(l); if (l.Pending.Count > 0 && _store.M.Playlists.Contains(l)) break; }
+        _store.M.Playlists.InsertRange(0, all); _store.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); int n = all.Sum(l => l.Pending.Count); var what = all.Count == 1 ? $"« {all[0].Name} »" : $"{all.Count} playlists";
+        if (n == 0) { Say($"{what} : {all.Sum(l => l.Tracks.Count)} titres importés.{more}"); return; } var then = Offline.Active ? "La recherche se lancera avec « Reprendre », une fois connecté." : Importing ? "Ils passeront à la suite de l'import en cours." : "Tu peux continuer à écouter pendant ce temps.";
+        if (cut) Say($"{what} : Spotify ne montre que les 100 premiers titres. Un fichier permet de tout importer.{more}", "Voir", GoImport); else Say($"{what} : {n} titre{(n > 1 ? "s" : "")} à chercher.{more} {then}");
+        if (!Offline.Active) await Imports.Add(all);
     }
 
-    public async Task Resume(Playlist l)
-    {
-        if (Importing) { Say("Un import est déjà en cours"); return; } Importing = true; int n = 0; _store.Save(true); var ct = new CancellationTokenSource(); string? stop = null;
-        try { await Importer.Fill(l, () => { if (!_store.M.Playlists.Contains(l)) ct.Cancel(); else if (++n % 4 == 0) _store.Save(true); else ImportStep?.Invoke(); }, ct.Token); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { Importing = false; return; }
-        catch (YtMusic.BusyException) { stop = $"YouTube limite les recherches pour l'instant. Il reste {l.Pending.Count} titres à importer : tu pourras reprendre depuis la playlist."; }
-        catch (Exception e) { Log.Write("Import", e); stop = "Import interrompu. Tu pourras le reprendre depuis la playlist."; }
-        Importing = false; _store.Save(true); Say(stop ?? (l.Missing.Count == 0 ? $"« {l.Name} » : {l.Tracks.Count} titres importés" : $"« {l.Name} » : {l.Tracks.Count} titres importés, {l.Missing.Count} introuvables"));
-    }
+    public Task Resume(Playlist l) { if (Offline.Active) { Say("Il faut une connexion pour importer une playlist"); return Task.CompletedTask; } return Imports.Run(l); }
     public event Action? ImportStep;
     public async Task ShowMissing(Playlist l) { if (await Confirm("Titres introuvables", string.Join("\n", l.Missing.Take(18)) + (l.Missing.Count > 18 ? $"\net {l.Missing.Count - 18} autres" : ""), "Ne plus afficher")) { l.Missing.Clear(); _store.Save(true); } }
 

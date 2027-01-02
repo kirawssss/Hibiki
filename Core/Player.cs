@@ -59,7 +59,7 @@ public sealed partial class Player
     public void SetFx(double? bass = null, double? speed = null, double? reverb = null)
     {
         bool rate = speed is { } v && v != S.Speed; if (bass is { } b) S.BassBoost = Math.Clamp(b, 0, Fx.MaxBass); if (speed is { } s) S.Speed = Math.Clamp(s, Fx.MinSpeed, Fx.MaxSpeed); if (reverb is { } r) S.Reverb = Math.Clamp(r, 0, 1);
-        Engine.SetFx(S.BassBoost, S.Speed, S.Reverb); Store.Save(); FxChanged?.Invoke(); if (rate) StateChanged?.Invoke();
+        Engine.SetFx(S.BassBoost, S.Speed, S.Reverb); Trial?.SetFx(S.BassBoost, S.Speed, S.Reverb); Store.Save(); FxChanged?.Invoke(); if (rate) StateChanged?.Invoke();
     }
     public string? FxName => Fx.Name(S.Speed, S.Reverb);
     /// <summary>Active une ambiance, ou revient à la normale si elle l'est déjà. Les basses ne changent pas.</summary>
@@ -74,22 +74,23 @@ public sealed partial class Player
     // ---- ce qui a vraiment été entendu ----
 
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); int _intent;
-    readonly DispatcherTimer _ear; Track? _on; double _heard, _length, _lastPos; Leave _how = Leave.Other;
+    readonly DispatcherTimer _ear; Track? _on; double _heard, _part, _length, _lastPos, _rate = 1; Leave _how = Leave.Other;
     void Listen()
     {
         double passed = _clock.Elapsed.TotalSeconds; _clock.Restart(); if (_on == null || Loading || !WantPlay || !Engine.Loaded) { _lastPos = -1; return; }
         double p = Engine.Position, step = p - _lastPos; if (Engine.Duration > 0) _length = Engine.Duration;
         // Un saut dans le titre n'est pas de l'écoute.
-        if (_lastPos >= 0 && step > 0 && step < passed * Math.Max(1, Engine.Speed) + .6) _heard += step; _lastPos = p;
+        double rate = Engine.Speed, top = Math.Max(1, Math.Max(rate, _rate)); // le disque a pu changer de vitesse depuis le dernier relevé
+        if (_lastPos >= 0 && step > 0 && step < passed * top + .6) { _part += step; _heard += step * 2 / (rate + _rate); } _lastPos = p; _rate = rate;
     }
 
     /// <summary>Le titre en cours s'arrête : on retient ce qui en a été écouté, une seule fois.</summary>
     public void Close(Leave how)
     {
         var t = _on; _on = null; if (t == null) return; double h = _heard, l = _length > 0 ? _length : t.Seconds;
-        if (l > 0 && (h >= 30 || h / l >= .5)) Store.Counted(t); Taste?.Heard(t, h, l, how);
+        if (l > 0 && (h >= 30 || _part / l >= .5)) Store.Counted(t); Taste?.Heard(t, h, l, how, _part);
     }
-    void Open(Track t) { _on = t; _heard = 0; _length = 0; _lastPos = -1; }
+    void Open(Track t) { _on = t; _heard = _part = 0; _length = 0; _lastPos = -1; }
 
     // ---- lecture ----
 
@@ -260,7 +261,7 @@ public sealed partial class Player
     {
         if (Loading || !Engine.AtEnd) return;
         Listen(); Close(Engine.Current?.Error == null ? Leave.Ended : Leave.Other);
-        if (StopAfterTrack) { SetSleep(0); WantPlay = false; Engine.Pause(); StateChanged?.Invoke(); return; }
+        if (StopAfterTrack) { StopAfterTrack = false; /* sans préparer la suite : elle partirait avant la fin de la pause */ WantPlay = false; Engine.Pause(); StateChanged?.Invoke(); return; }
         if (S.Repeat == 2) { _ = Load(0, 0); return; }
         if (Index + 1 < Queue.Count || S.Repeat == 1 || S.Autoplay) { int v = _ver, want = _intent; await Advance(Leave.Ended); if (v != _ver || want != _intent || Loading) return; }
         WantPlay = false; Engine.Pause(); StateChanged?.Invoke();

@@ -19,7 +19,7 @@ public sealed partial class Engine : IDisposable
         public readonly TrackData D; public readonly TrackData.Reader R; public readonly object? Tag;
         public readonly float[] Buf = new float[Ring * 2];
         public int Head, Count; public long Pos; public bool Eof, Out;
-        public long FadeLen, FadePos; public float Norm = -1, Level = 1, From = 1;
+        public long FadeLen; public double FadePos, FadeAt = 1; /* vitesse au début du fondu */ public float Norm = -1, Level = 1, From = 1;
         public volatile bool Closed; public Bridge? Pre; public int PreIn, PreLeft; public bool Straight;
         public Deck(TrackData d, object? tag) { D = d; Tag = tag; R = new(d); }
     }
@@ -92,9 +92,9 @@ public sealed partial class Engine : IDisposable
         {
             if (v != _playVersion) { Close(deck); return false; }
             deck.Pos = frame;
-            long f = (long)(fade * Rate);
+            long f = (long)(fade * Rate * _speed); if (!_playing && _master <= 0) Quiet();
             if (_cur != null) { if (_playing && f > 0) FadeOut(_cur, f); else Close(_cur); }
-            if (_cur != null && _playing && f > 0) { deck.FadeLen = f; }
+            if (_cur != null && _playing && f > 0) { deck.FadeLen = f; deck.FadeAt = _speed; }
             if (_next != null) { Close(_next); _next = null; }
             _cur = deck; _endSent = false;
         }
@@ -151,7 +151,7 @@ public sealed partial class Engine : IDisposable
         Pause();
     }
 
-    void FadeOut(Deck d, long frames) { d.Out = true; d.From = d.Level; d.FadeLen = frames; d.FadePos = 0; _out.Add(d); }
+    void FadeOut(Deck d, long frames) { d.Out = true; d.From = d.Level; d.FadeLen = frames; d.FadePos = 0; d.FadeAt = _speed; _out.Add(d); }
     static void Close(Deck d) => d.Closed = true;
 
     // ---- mélange (fil audio) ----
@@ -171,7 +171,7 @@ public sealed partial class Engine : IDisposable
             for (int i = 0; i < frames; i++)
             {
                 _master = target > _master ? Math.Min(1, _master + step) : Math.Max(0, _master - step);
-                _volNow += (_vol - _volNow) * 0.002f;
+                _volNow += (_vol - _volNow) * 0.002f; if (MathF.Abs(_vol - _volNow) < 1e-6f) _volNow = _vol;
                 float l = o[i * 2] * _master, r = o[i * 2 + 1] * _master;
                 _scope[_scopePos] = (l + r) * 0.5f; _scopePos = (_scopePos + 1) & 4095;
                 // Courbe de volume au carré : plus naturelle à l'oreille.
@@ -204,16 +204,16 @@ public sealed partial class Engine : IDisposable
                         long wait = pre.OutAt - c.Pos;
                         if (wait <= 0 || (c.Eof && c.Count == 0))
                         {
-                            FadeOut(c, Rate / 50); c.Straight = nx.Straight = true; nx.FadeLen = Rate / 50; _cur = nx; _next = null; _endSent = false; _movedTo = nx.Tag; _moved = true; continue;
+                            FadeOut(c, Rate / 50); c.Straight = nx.Straight = true; nx.FadeLen = Rate / 50; nx.FadeAt = _speed; _cur = nx; _next = null; _endSent = false; _movedTo = nx.Tag; _moved = true; continue;
                         }
                         k = (int)Math.Min(k, wait);
                         goto mix;
                     }
-                    long fade = Math.Min((long)(Crossfade * Rate), Math.Min(Len(c) / 3, Len(nx) / 3));
+                    long fade = Math.Min((long)(Crossfade * Rate * _speed), Math.Min(Len(c) / 3, Len(nx) / 3));
                     if (left <= fade || (c.Eof && c.Count == 0))
                     {
                         long real = Math.Max(0, Math.Min(fade, left));
-                        if (real > 0) { FadeOut(c, real); nx.FadeLen = real; } else Close(c);
+                        if (real > 0) { FadeOut(c, real); nx.FadeLen = real; nx.FadeAt = _speed; } else Close(c);
                         _cur = nx; _next = null; _endSent = false;
                         _movedTo = nx.Tag; _moved = true;
                         continue;
@@ -286,14 +286,14 @@ public sealed partial class Engine : IDisposable
     {
         int n = Math.Min(o.Length / 2, d.Count);
         float goal = TargetGain(d.D);
-        if (d.Norm < 0) d.Norm = goal;
+        if (d.Norm < 0) d.Norm = goal; double pas = Math.Max(1, d.FadeAt / _stepNow); // un ralentissement pendant un fondu ne le fait pas durer plus longtemps
         for (int i = 0; i < n; i++)
         {
             d.Norm += (goal - d.Norm) * 0.00004f;
             if (d.FadePos < d.FadeLen)
             {
-                float t = ++d.FadePos / (float)d.FadeLen * MathF.PI / 2;
-                float u = d.FadePos / (float)d.FadeLen;
+                d.FadePos = Math.Min(d.FadeLen, d.FadePos + pas); float t = (float)d.FadePos / d.FadeLen * MathF.PI / 2;
+                float u = (float)d.FadePos / d.FadeLen;
                 d.Level = d.Straight ? d.Out ? d.From * (1 - u) : u : d.Out ? d.From * MathF.Cos(t) : MathF.Sin(t);
             }
             else d.Level = d.Out ? 0 : 1;

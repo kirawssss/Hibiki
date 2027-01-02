@@ -50,7 +50,7 @@ public sealed class Sheets : Panel
     }
     public static void NewList()
     {
-        var s = new StackPanel(); s.Children.Add(Title("Ajouter une playlist", "")); s.Children.Add(Item(Ico.Add, "Nouvelle playlist", () => Ask("Nouvelle playlist", "Nom de la playlist", "", "Créer", n => { var l = new Playlist { Name = n }; Hub.Store.M.Playlists.Insert(0, l); Hub.Store.Save(true); W.GoList(l); }), keep: true)); s.Children.Add(Item(Ico.Link, "Importer de Spotify ou YouTube", () => Ask("Importer une playlist", "Lien d'une playlist publique", "", "Importer", u => _ = W.Import(u)), keep: true)); s.Children.Add(Item(Ico.Download, "Importer un fichier Spotify (CSV, JSON, ZIP)", W.PickImport)); W.Sheet.Show(s);
+        var s = new StackPanel(); s.Children.Add(Title("Ajouter une playlist", "")); s.Children.Add(Item(Ico.Add, "Nouvelle playlist", () => Ask("Nouvelle playlist", "Nom de la playlist", "", "Créer", n => { var l = new Playlist { Name = n }; Hub.Store.M.Playlists.Insert(0, l); Hub.Store.Save(true); W.GoList(l); }), keep: true)); s.Children.Add(Item(Ico.Link, "Importer de Spotify ou YouTube", () => Ask("Importer une playlist", "Un ou plusieurs liens de playlists publiques", "", "Importer", u => _ = W.Import(u), 6000), keep: true)); s.Children.Add(Item(Ico.Download, "Importer un fichier Spotify (CSV, JSON, ZIP)", W.PickImport)); W.Sheet.Show(s);
     }
     public static void Effects() => W.Sheet.Show(Ui.Stack(0, Title("Effets", ""), new FxPanel(true).M(24, 0, 24, 10)));
     public static void Sleep()
@@ -58,9 +58,9 @@ public sealed class Sheets : Panel
         var s = new StackPanel(); s.Children.Add(Title("Arrêter la musique", P.StopAfterTrack ? "Arrêt à la fin du titre" : P.SleepAt is { } z ? $"Arrêt à {z:HH:mm}" : "")); void Add(string t, double v) => s.Children.Add(Item(Ico.Moon, t, () => { P.SetSleep(v); W.Say(v == 0 ? "Minuterie annulée" : v < 0 ? "La musique s'arrêtera à la fin du titre" : $"La musique s'arrêtera à {DateTime.Now.AddMinutes(v):HH:mm}"); }));
         Add("Dans 15 minutes", 15); Add("Dans 30 minutes", 30); Add("Dans 45 minutes", 45); Add("Dans 1 heure", 60); Add("À la fin du titre", -1); if (P.SleepAt != null || P.StopAfterTrack) Add("Annuler la minuterie", 0); W.Sheet.Show(s);
     }
-    public static void Ask(string title, string hint, string text, string ok, Action<string> done)
+    public static void Ask(string title, string hint, string text, string ok, Action<string> done, int max = 300)
     {
-        var box = Shell.Input(hint, text, 300); void Go() { var v = box.Text?.Trim() ?? ""; if (v.Length == 0) return; W.Sheet.Close(); done(v); } box.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Return) { e.Handled = true; Go(); } }; var b = Ui.Pill(ok, Go, true); b.HorizontalAlignment = HorizontalAlignment.Stretch; W.Sheet.Show(Ui.Stack(14, Ui.Text(title, 19, null, FontWeight.Bold), box, b).M(24, 4, 24, 10)); Avalonia.Threading.Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); }, Avalonia.Threading.DispatcherPriority.Background);
+        var box = Shell.Input(hint, text, max); if (max > 1000) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.MaxHeight = 150; } void Go() { var v = box.Text?.Trim() ?? ""; if (v.Length == 0) return; W.Sheet.Close(); done(v); } box.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Return) { e.Handled = true; Go(); } }; var b = Ui.Pill(ok, Go, true); b.HorizontalAlignment = HorizontalAlignment.Stretch; W.Sheet.Show(Ui.Stack(14, Ui.Text(title, 19, null, FontWeight.Bold), box, b).M(24, 4, 24, 10)); Avalonia.Threading.Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); }, Avalonia.Threading.DispatcherPriority.Background);
     }
     public static void Confirm(string title, string text, string ok, Action done) { var x = Ui.Pill("Annuler", W.Sheet.Close); W.Sheet.Show(Ui.Stack(12, Ui.Text(title, 19, null, FontWeight.Bold, true), Ui.Text(text, 15, Ui.Ink2, wrap: true), Ui.Cols("Auto,Auto", Ui.Pill(ok, () => { W.Sheet.Close(); done(); }, true), x.M(10)).M(0, 8)).M(24, 4, 24, 10)); }
 }

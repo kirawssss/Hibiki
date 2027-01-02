@@ -39,7 +39,58 @@ static class FxTest
             // Les curseurs bougés pendant la lecture ne doivent pas faire craquer le son pur.
             using var g = Fake(200, 2); float worst = 0, last = 0; var rng = new Random(4); for (int i = 0; i < 80; i++) { g.SetFx(0, .8 + rng.NextDouble() * .5, 0); g.Mix(s); for (int k = 0; k < s.Length; k += 2) { if (i > 20) worst = Math.Max(worst, Math.Abs(s[k] - last)); last = s[k]; } } Ok(worst < .3 * 2 * Math.PI * 200 * 1.35 / 48000 * 1.05, $"changer de vitesse ne craque pas ({worst:0.0000})");
         }
-        Files(); Console.WriteLine(bad == 0 ? "EFFETS ET IMPORT : TOUT EST BON" : bad + " ECHEC(S)"); return bad;
+        Steady(song); Files(); Queue(); Console.WriteLine(bad == 0 ? "EFFETS ET IMPORT : TOUT EST BON" : bad + " ECHEC(S)"); return bad;
+    }
+
+    static T Get<T>(Engine e, string n) => (T)typeof(Engine).GetField(n, In)!.GetValue(e)!;
+    /// <summary>Défauts trouvés à la relecture de la 2.6.0.</summary>
+    static void Steady(string? song)
+    {
+        {
+            using var e = Fake(1000, 3); var s = new float[960]; e.SetFx(0, 1.35, 0); for (int i = 0; i < 40; i++) e.Mix(s); e.SetFx(0, 1, 0); for (int i = 0; i < 120; i++) e.Mix(s);
+            double at = Get<double>(e, "_at"); Ok(at == Math.Floor(at) && Get<double>(e, "_stepNow") == 1, "après nightcore, retour au son d'origine exact");
+        }
+        {
+            using var e = Fake(15000, 3); var s = new float[960]; e.SetFx(0, 2, 0); for (int i = 0; i < 40; i++) e.Mix(s); e.SetFx(0, 1, 0); var all = new float[960 * 3]; for (int i = 0; i < 3; i++) { e.Mix(s); s.CopyTo(all, i * 960); } // Au-dessus de ×1,85, un repliement tomberait sous 20 kHz, donc audible : rien ne doit passer. Ensuite il est inaudible, puis les 15 kHz reviennent normalement.
+            float top = all.AsSpan(0, 860).ToArray().Max(Math.Abs), later = all.AsSpan(860).ToArray().Max(Math.Abs); Ok(top < .02, $"pas de sifflement pendant le ralentissement ({top:0.000}, puis {later:0.000} ensuite)");
+        }
+        {
+            using var e = Fake(200, 3); var s = new float[7680]; e.SetFx(0, 2, 0); for (int i = 0; i < 6; i++) e.Mix(s); e.SetFx(0, .5, 0); double p0 = e.Position; e.Mix(s); double read = (e.Position - p0) * 48000; Ok(read < 5100, $"lecture en avance maîtrisée ({read:0} au lieu de 7680)");
+        }
+        {
+            using var e = new Engine(true); e.SetFx(0, 1, 1); var s = Tone(1, (440, .3)); Of(e, "Room")(s); var room = Of(e, "Room"); room(s); long m = GC.GetAllocatedBytesForCurrentThread(); room(s); m = GC.GetAllocatedBytesForCurrentThread() - m; Ok(m == 0 && typeof(Engine).GetField("_combs", In)!.GetValue(e) != null, $"réverb prête avant le fil audio ({m} octets réservés)");
+            typeof(Engine).GetMethod("Quiet", In)!.Invoke(e, null); s = new float[96000]; Of(e, "Room")(s); Ok(s.Max(Math.Abs) < 1e-6, "la résonance de l'ancien titre ne revient pas après une pause");
+        }
+        {
+            // 11 kHz : coupé à ×2, il doit revenir vite et sans marche quand on repasse à la normale.
+            using var e = Fake(11000, 5); var s = new float[960]; e.SetFx(0, 2, 0); for (int i = 0; i < 40; i++) e.Mix(s); e.SetFx(0, 1, 0); var lv = new System.Collections.Generic.List<double>(); for (int i = 0; i < 40; i++) { e.Mix(s); lv.Add(Math.Sqrt(s.Average(q => (double)q * q)) * Math.Sqrt(2) / .3); } Ok(lv[20] > .97, $"les aigus reviennent vite après un ralentissement ({lv[10]:0.00} à 0,1 s, {lv[20]:0.00} à 0,2 s)");
+        }
+        if (song == null) return;
+        {
+            var d = DjTest.Load(song); using var e = new Engine(true) { Crossfade = 4, Volume = 0 }; e.SetFx(0, 2, 0); e.Play(d, (d.Analysis?.End / 48000.0 ?? d.Seconds) - 12, 0).Wait(); e.SetNext(d, "b"); var outs = Get<System.Collections.IList>(e, "_out"); var s = new float[960]; Thread.Sleep(200); int began = -1, over = -1; for (int n = 0; n < 3600 && over < 0; n++) { e.Mix(s); if (n % 8 == 0) Thread.Sleep(1); if (began < 0 && outs.Count > 0) began = n; else if (began >= 0 && outs.Count == 0) over = n; if (began >= 0 && n == began + 100) e.SetFx(0, .5, 0); } Ok(over > 0 && Math.Abs((over - began) * .01 - 4) < .3, $"ralentir pendant un fondu ne l'allonge pas : {(over - began) * .01:0.00} s");
+        }
+        foreach (var v in new[] { .5, 1, 2 })
+        {
+            var d = DjTest.Load(song); using var e = new Engine(true) { Crossfade = 4, Volume = 0 }; e.SetFx(0, v, 0); e.Play(d, (d.Analysis?.End / 48000.0 ?? d.Seconds) - 12, 0).Wait(); e.SetNext(d, "b"); var outs = Get<System.Collections.IList>(e, "_out"); var s = new float[960]; Thread.Sleep(200); int n = 0, began = -1, over = -1; for (; n < 3600 && over < 0; n++) { e.Mix(s); if (n % 8 == 0) Thread.Sleep(1); if (began < 0 && outs.Count > 0) began = n; else if (began >= 0 && outs.Count == 0) over = n; }
+            Ok(over > 0 && Math.Abs((over - began) * .01 - 4) < .15, $"fondu de 4 s à ×{v} : {(over - began) * .01:0.00} s (titre de {d.Seconds:0} s)"); if (v == 1) Ok(Get<float>(e, "_volNow") == 0, "volume à zéro : vraiment zéro");
+        }
+    }
+
+    static void Queue()
+    {
+        var was = Store.Dir; Store.Dir = Path.Combine(Path.GetTempPath(), "hibiki-file-" + Guid.NewGuid().ToString("N")); var pace = Importer.Pace; Importer.Pace = TimeSpan.Zero;
+        try
+        {
+            var st = new Store(); Playlist L(string n, int k) { var l = new Playlist { Name = n }; for (int i = 0; i < k; i++) l.Pending.Add(new(n + i, "x", 0)); return l; } int live = 0, most = 0; var order = new System.Collections.Generic.List<string>();
+            var q = new ImportQueue(st) { Find = async (w, _) => { most = Math.Max(most, Interlocked.Increment(ref live)); await System.Threading.Tasks.Task.Delay(15); Interlocked.Decrement(ref live); lock (order) order.Add(w.Title); if (w.Title == "A2") throw new ArgumentException("titre abîmé"); return new Track { Id = w.Title, Title = w.Title }; } };
+            var a = L("A", 5); var b = L("B", 4); st.M.Playlists.Add(a); var run = q.Run(a); Thread.Sleep(20); st.M.Playlists.Insert(0, b); q.Run(b).Wait(); q.Run(a).Wait(); Ok(!run.IsCompleted, "un deuxième import n'arrête pas le premier"); run.Wait();
+            Ok(most == 1 && a.Tracks.Count == 4 && a.Missing.Count == 1 && b.Tracks.Count == 4 && order.Distinct().Count() == 9 && order.Count == 9 && !q.Busy, $"deux imports à la suite, aucun titre perdu ({a.Tracks.Count + a.Missing.Count + b.Tracks.Count} sur 9)");
+            order.Clear(); var x1 = L("X", 3); var x2 = L("Y", 3); var x3 = L("Z", 3); st.M.Playlists.Insert(0, x1); var r0 = q.Add(new[] { x1 }); st.M.Playlists.Insert(0, x2); q.Add(new[] { x2 }).Wait(); st.M.Playlists.Insert(0, x3); q.Add(new[] { x3 }).Wait(); r0.Wait(); Ok(string.Concat(order.Select(t => t[0])) == "XXXYYYZZZ", "imports traités dans l'ordre d'arrivée");
+            int left = 3; q.Find = (w, _) => left-- > 0 ? System.Threading.Tasks.Task.FromResult<Track?>(new Track { Id = w.Title, Title = w.Title }) : throw new IOException("coupure"); var c = L("C", 5); var d = L("D", 2); st.M.Playlists.AddRange(new[] { c, d }); q.Run(c).Wait(); Ok(c.Pending.Count == 2 && d.Pending.Count == 2 && !q.Busy, "coupure : le reste est gardé"); left = 99; q.Run(c).Wait(); Ok(c.Tracks.Count == 5 && d.Tracks.Count == 2, "une reprise termine toutes les playlists en attente"); Thread.Sleep(900); st.Flush();
+        }
+        finally { Importer.Pace = pace; try { Directory.Delete(Store.Dir, true); } catch { } Store.Dir = was; }
+        Ok(Importer.Links("https://a\n https://b  https://a\r\nhttps://c").Count == 3, "plusieurs liens collés");
+        var many = string.Join(",", Enumerable.Range(0, 1200).Select(i => "{\"name\":\"v\",\"items\":[]}")); Ok(ImportFile.Read("p.json", new MemoryStream(Encoding.UTF8.GetBytes("{\"playlists\":[" + many + ",{\"name\":\"ok\",\"items\":[{\"track\":{\"trackName\":\"T\",\"artistName\":\"A\"}}]}]}"))).Count == 1, "les playlists vides ne comptent pas");
     }
 
     static void Files()
@@ -52,6 +103,9 @@ static class FxTest
         l = ImportFile.Read("Playlist1.json", M(json)); Ok(l.Count == 1 && l[0].Name == "Été" && l[0].Pending.Single().Title == "T", "données Spotify : playlists, sans les podcasts ni les vides");
         using var z = new MemoryStream(); using (var a = new ZipArchive(z, ZipArchiveMode.Create, true)) foreach (var (n, t) in new[] { ("Spotify Account Data/Playlist1.json", json), ("Spotify Account Data/YourLibrary.json", lib), ("Spotify Account Data/Userdata.json", "{\"username\":\"x\"}"), ("lisez.pdf", "rien"), ("liked.csv", csv) }) { using var w = new StreamWriter(a.CreateEntry(n).Open()); w.Write(t); }
         z.Position = 0; l = ImportFile.Read("my_spotify_data.zip", z); Ok(l.Count == 3 && l[1].Name == "Titres aimés Spotify" && l[1].Pending.Count == 2, "ZIP complet : " + string.Join(", ", l.Select(x => x.Name + " " + x.Pending.Count)));
+        var odd = ImportFile.Read("o.csv", M("Track Name,Artist Name,Duration (ms)\rA,X,1e309\r" + new string('a', 199) + "😀,X,-5\r")).Single(); Ok(odd.Pending.Count == 2 && odd.Pending[0].Seconds == 0 && System.Text.Json.JsonSerializer.Serialize(odd).Length > 0, "durée impossible ignorée, vieux retours à la ligne"); Importer.Plain(odd.Pending[1].Title); Ok(odd.Pending[1].Title.Length == 199, "emoji jamais coupé en deux");
+        using var y = new MemoryStream(); using (var a = new ZipArchive(y, ZipArchiveMode.Create, true)) foreach (var (n, t) in new[] { ("a.csv", csv), ("b.json", "{cassé"), ("c.csv", "Track Name,Artist Name\n\"A,B\nC,D") }) { using var w = new StreamWriter(a.CreateEntry(n).Open()); w.Write(t); }
+        y.Position = 0; Ok(ImportFile.Read("z.zip", y, out int bad2).Count == 1 && bad2 == 2, "archive en partie abîmée : c'est signalé"); var bomb = new StringBuilder("Track Name,Artist Name,Playlist Name\n"); for (int i = 0; i < 300000; i++) bomb.Append($"a,b,{i}\n"); long mem = GC.GetTotalMemory(true); try { ImportFile.Read("b.csv", M(bomb.ToString())); Ok(false, "fichier piégé accepté"); } catch (FormatException) { Ok(true, "fichier piégé refusé"); } try { ImportFile.Read("q.csv", M("Track Name,Artist Name\nA,B\n\"C,D\nE,F")); Ok(false, "guillemet ouvert accepté"); } catch (FormatException e) { Ok(e.Message.Contains("ligne 3"), e.Message); }
         var big = new StringBuilder("Track Name,Artist Name\n"); for (int i = 0; i < 3000; i++) big.Append($"T{i},A{i}\n"); Ok(ImportFile.Read("gros.csv", M(big.ToString())).Single().Pending.Count == 3000, "3000 titres, sans limite");
         foreach (var (n, t) in new[] { ("a.csv", ""), ("a.csv", "x,y\n1,2"), ("a.json", "{pas du json"), ("a.json", "[1]"), ("a.zip", "pas un zip"), ("a.json", "{\"playlists\":[{\"name\":3,\"items\":{}}]}") }) try { ImportFile.Read(n, M(t)); Ok(false, "mauvais fichier accepté : " + t); } catch (FormatException) { Ok(true, "mauvais fichier refusé"); }
     }

@@ -73,15 +73,18 @@ public sealed class Store
         if (notify) Changed?.Invoke();
     }
     volatile bool _dirty;
+    int _failed; /// <summary>Deux essais ratés de suite : l'utilisateur doit le savoir (fil quelconque).</summary>
+    public event Action? SaveFailed;
     public Func<Func<string>, string>? OnUi { get; set; }
 
     public void Flush()
     {
         if (!_dirty) return;
+        long at = 0;
         try
         {
             // La copie se prend avant le verrou : attendre l'interface en le tenant bloquerait la fermeture.
-            long at = 0; string Snap() { _dirty = false; at = ++_stamp; return JsonSerializer.Serialize(M, Opt); }
+            string Snap() { _dirty = false; at = ++_stamp; return JsonSerializer.Serialize(M, Opt); }
             var text = OnUi != null ? OnUi(Snap) : Snap();
             lock (_io)
             {
@@ -90,10 +93,10 @@ public sealed class Store
                 File.WriteAllText(tmp, text);
                 if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak");
                 else File.Move(tmp, FilePath);
-                _written = at;
+                _written = at; _failed = 0;
             }
         }
-        catch (Exception e) { _dirty = true; Log.Write("Sauvegarde", e); }
+        catch (Exception e) { _dirty = true; Log.Write("Sauvegarde", e); int n; lock (_io) n = at > 0 && at <= _written ? 0 : ++_failed; if (n == 1) _timer.Change(3000, Timeout.Infinite); else if (n == 2) SaveFailed?.Invoke(); }
     }
 
     public bool IsLiked(string id) => _liked.Contains(id);

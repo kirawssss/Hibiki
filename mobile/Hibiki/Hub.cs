@@ -13,7 +13,7 @@ namespace Hibiki;
 public static class Hub
 {
     public static Store Store { get; private set; } = null!; public static StreamCache Cache { get; private set; } = null!; public static Engine Engine { get; private set; } = null!;
-    public static Player Player { get; private set; } = null!; public static Offline Offline { get; private set; } = null!; public static Taste Taste { get; private set; } = null!;
+    public static Player Player { get; private set; } = null!; public static Offline Offline { get; private set; } = null!; public static Taste Taste { get; private set; } = null!; public static ImportQueue Imports { get; private set; } = null!;
     public static Settings S => Store.Settings; public static bool Ready { get; private set; }
 
     /// <param name="dir">Dossier privé de l'appli.</param>
@@ -22,7 +22,7 @@ public static class Hub
         if (Ready) return; Ready = true;
         bool first = !File.Exists(Path.Combine(dir, "bibliotheque.json")); Store.Dir = dir; Store = new Store();
         if (first) S.CacheGb = 1; S.Volume = 1; // le volume est celui du téléphone
-        var ui = Dispatcher.Ui; Store.OnUi = f => ui.CheckAccess() ? f() : ui.Invoke(f);
+        Imports = new ImportQueue(Store); var ui = Dispatcher.Ui; Store.OnUi = f => ui.CheckAccess() ? f() : ui.Invoke(f);
         Cache = new StreamCache { LimitGb = () => S.CacheGb }; Engine = new Engine(silent); Player = new Player(Store, Cache, Engine, ui); Offline = new Offline(Store, Cache, ui) { MayFetch = () => !S.WifiOnly || !Device.It.Metered };
         YtMusic.Blocked = () => Offline.Active; Player.Offline = () => Offline.Active; Player.Usable = t => !Offline.Active || Cache.OnDisk(t.Id);
         Taste = new Taste(Store, id => YtMusic.Radio(id)) { Usable = t => Player.Usable(t), Offline = () => Offline.Active }; Player.Taste = Taste;

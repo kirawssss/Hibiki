@@ -20,6 +20,9 @@ public static class Importer
         return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : null;
     }
 
+    /// <summary>Sépare les liens collés ensemble, un par ligne ou à la suite.</summary>
+    public static List<string> Links(string text) => text.Split(new[] { '\n', '\r', ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();
+
     /// <summary>Lit la liste. Les titres YouTube sont prêts tout de suite ; ceux de Spotify restent à chercher avec <see cref="Fill"/>.</summary>
     public static async Task<Playlist> Read(string link, CancellationToken ct = default)
     {
@@ -38,13 +41,14 @@ public static class Importer
     /// Cherche les titres restants un par un, sans se presser pour ne pas faire bloquer la recherche.
     /// En cas d'arrêt (limite de YouTube, coupure), ce qui reste est gardé dans la playlist. À appeler depuis le fil de l'interface.
     /// </summary>
-    public static async Task Fill(Playlist l, Action step, CancellationToken ct = default)
+    public static async Task Fill(Playlist l, Action step, CancellationToken ct = default, Func<Wanted, CancellationToken, Task<Track?>>? find = null)
     {
         while (l.Pending.Count > 0)
         {
             var w = l.Pending[0]; var pause = Task.Delay(Pace, ct);
-            var t = await Match(w.Title, w.Artist, w.Seconds, null, ct);
-            l.Pending.RemoveAt(0);
+            Track? t; try { t = await (find ?? ((x, c) => Match(x.Title, x.Artist, x.Seconds, null, c)))(w, ct); }
+            catch (ArgumentException e) { Log.Write("Titre illisible", e); t = null; } // un titre abîmé ne bloque pas les suivants
+            if (!l.Pending.Remove(w)) continue;
             if (t == null) l.Missing.Add($"{w.Title} ({w.Artist})"); else if (l.Tracks.All(x => x.Id != t.Id)) l.Tracks.Add(t);
             step(); if (l.Pending.Count > 0) await pause;
         }

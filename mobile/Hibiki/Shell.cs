@@ -39,13 +39,14 @@ public sealed class Shell : Panel
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e); It = this; var top = TopLevel.GetTopLevel(this)!;
-        if (top.InsetsManager is { } im) { im.DisplayEdgeToEdgePreference = true; im.SafeAreaChanged += Insets; Insets(im, null!); } else Inset(new(0, 6, 0, 0)); top.BackRequested += BackKey; if (top.InputPane is { } ip) ip.StateChanged += Keyboard;
-        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.FxChanged += Full.State; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer;
+        _top = top; if (top.InsetsManager is { } im) { im.DisplayEdgeToEdgePreference = true; im.SafeAreaChanged += Insets; Insets(im, null!); } else Inset(new(0, 6, 0, 0)); top.BackRequested += BackKey; if (top.InputPane is { } ip) ip.StateChanged += Keyboard;
+        P.TrackChanged += OnTrack; P.StateChanged += OnState; P.FxChanged += Full.State; P.QueueChanged += Full.FillQueue; P.Notice += Notice; St.Changed += Rebuild; Off.Notice += Notice; Off.ModeChanged += Mode; Off.Changed += OffChanged; Hub.Taste.MixChanged += MixChanged; Device.VisibleChanged += Shown; Hub.UpdateReady += Offer; Hub.Imports.Notice += Notice; St.SaveFailed += Unsaved;
         Mode(); OnTrack(); OnState(); _tick.Start(); Offer();
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.FxChanged -= Full.State; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer;
+        base.OnDetachedFromVisualTree(e); _tick.Stop(); _search?.Cancel(); P.TrackChanged -= OnTrack; P.StateChanged -= OnState; P.FxChanged -= Full.State; P.QueueChanged -= Full.FillQueue; P.Notice -= Notice; St.Changed -= Rebuild; Off.Notice -= Notice; Off.ModeChanged -= Mode; Off.Changed -= OffChanged; Hub.Taste.MixChanged -= MixChanged; Device.VisibleChanged -= Shown; Hub.UpdateReady -= Offer; Hub.Imports.Notice -= Notice; St.SaveFailed -= Unsaved;
+        if (_top is { } t) { if (t.InsetsManager is { } im) im.SafeAreaChanged -= Insets; t.BackRequested -= BackKey; if (t.InputPane is { } ip) ip.StateChanged -= Keyboard; _top = null; }
     }
     // Au tout début, Android donne des marges en pixels : on les relit une fois la taille connue.
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); if (TopLevel.GetTopLevel(this)?.InsetsManager is { } im) Inset(im.SafeAreaPadding); }
@@ -66,6 +67,7 @@ public sealed class Shell : Panel
     public void Recolor() => OnTrack();
     void OnState() { Mini.State(); Full.State(); Progress(); }
     void Progress() { if (!Device.Visible) return; double p = P.Position, d = P.Duration; Mini.Progress(p, d); if (Full.IsVisible) Full.Progress(p, d); }
+    TopLevel? _top; void Unsaved() => Avalonia.Threading.Dispatcher.UIThread.Post(() => Say("Hibiki n'arrive pas à enregistrer ta bibliothèque. Vérifie la place libre."));
     void Notice(string m) => Say(m);
     void Rebuild() { Full.Show(P.Current); if (_page?.Rebuild is { } r) _page.Set(r(), false); }
     void MixChanged() { if (_page is { Key: "foryou", Rebuild: { } r } p) p.Set(r(), false); }
@@ -293,12 +295,12 @@ public sealed class Shell : Panel
 
     // ---- import et playlists ----
 
-    public bool Importing { get; private set; }
-    public async Task Import(string link)
+    public bool Importing => Hub.Imports.Busy;
+    public async Task Import(string text)
     {
-        if (Importing) { Say("Un import est déjà en cours"); return; } if (Off.Active) { Say("Il faut une connexion pour importer une playlist"); return; } Say("Lecture de la playlist…", stay: true); Playlist l;
-        try { l = await Importer.Read(link); } catch (FormatException e) { Say(e.Message); return; } catch (Exception e) { Log.Write("Import", e); Say("Cette playlist n'a pas pu être lue. Réessaie dans un moment."); return; }
-        St.M.Playlists.Insert(0, l); St.Save(true); GoList(l); if (l.Pending.Count == 0) { Say($"{l.Tracks.Count} titres importés"); return; } Say(l.Pending.Count == 100 ? "Spotify ne montre que les 100 premiers titres. Un fichier permet de tout importer." : $"Import de {l.Pending.Count} titres. Garde l'appli ouverte."); await Resume(l);
+        var links = Importer.Links(text); if (links.Count == 0) return; if (Off.Active) { Say("Il faut une connexion pour importer une playlist"); return; } var all = new List<Playlist>(); int bad = 0; string? why = null;
+        for (int i = 0; i < links.Count; i++) { Say(links.Count == 1 ? "Lecture de la playlist…" : $"Lecture des playlists, {i + 1} sur {links.Count}…", stay: true); try { all.Add(await Importer.Read(links[i])); } catch (FormatException e) { bad++; why = e.Message; } catch (Exception e) { bad++; Log.Write("Import", e); why = "Cette playlist n'a pas pu être lue. Réessaie dans un moment."; } }
+        if (all.Count == 0) { Say(links.Count == 1 ? why! : "Aucun de ces liens n'a pu être lu"); return; } await Take(all, bad == 0 ? "" : bad == 1 ? " Un lien n'a pas pu être lu." : $" {bad} liens n'ont pas pu être lus.", all.Any(l => l.Pending.Count == 100));
     }
     public async void PickImport()
     {
@@ -310,16 +312,15 @@ public sealed class Shell : Panel
     }
     public async Task ImportFrom(string name, System.IO.Stream s)
     {
-        var all = await Task.Run(() => ImportFile.Read(name, s)); St.M.Playlists.InsertRange(0, all); St.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); Say($"{all.Count} playlist{(all.Count > 1 ? "s" : "")}, {all.Sum(l => l.Pending.Count)} titres à chercher. Garde l'appli ouverte.");
-        if (Off.Active || Importing) return; foreach (var l in all) { if (!St.M.Playlists.Contains(l)) continue; await Resume(l); if (l.Pending.Count > 0 && St.M.Playlists.Contains(l)) break; }
+        int bad = 0; var all = await Task.Run(() => ImportFile.Read(name, s, out bad)); await Take(all, bad == 0 ? "" : bad == 1 ? " Attention, un fichier abîmé a été laissé de côté." : $" Attention, {bad} fichiers abîmés ont été laissés de côté.");
     }
-    public async Task Resume(Playlist l)
+    async Task Take(List<Playlist> all, string more, bool cut = false)
     {
-        if (Importing) { Say("Un import est déjà en cours"); return; } Importing = true; int n = 0; St.Save(true); var ct = new CancellationTokenSource(); string? stop = null;
-        try { await Importer.Fill(l, () => { if (!St.M.Playlists.Contains(l)) ct.Cancel(); else if (++n % 4 == 0) St.Save(true); }, ct.Token); } catch (OperationCanceledException) when (ct.IsCancellationRequested) { Importing = false; return; }
-        catch (Exception e) { Log.Write("Import", e); stop = e is YtMusic.BusyException ? $"YouTube limite les recherches. Il reste {l.Pending.Count} titres : tu pourras reprendre depuis la playlist." : "Import interrompu. Tu pourras le reprendre depuis la playlist."; }
-        Importing = false; St.Save(true); It.Say(stop ?? $"« {l.Name} » : {l.Tracks.Count} titres importés" + (l.Missing.Count > 0 ? $", {l.Missing.Count} introuvables" : ""));
+        St.M.Playlists.InsertRange(0, all); St.Save(true); if (all.Count == 1) GoList(all[0]); else GoLibrary(); int n = all.Sum(l => l.Pending.Count); var what = all.Count == 1 ? $"« {all[0].Name} »" : $"{all.Count} playlists";
+        if (n == 0) { Say($"{what} : {all.Sum(l => l.Tracks.Count)} titres importés.{more}"); return; } var then = Off.Active ? "Touche « Reprendre » une fois connecté." : Importing ? "Ils passeront à la suite de l'import en cours." : "Garde l'appli ouverte.";
+        Say(cut ? $"{what} : Spotify ne montre que les 100 premiers titres. Un fichier permet de tout importer.{more}" : $"{what} : {n} titre{(n > 1 ? "s" : "")} à chercher.{more} {then}"); if (!Off.Active) await Hub.Imports.Add(all);
     }
+    public Task Resume(Playlist l) { if (Off.Active) { Say("Il faut une connexion pour importer une playlist"); return Task.CompletedTask; } return Hub.Imports.Run(l); }
     public void AddTo(Playlist l, Track t) { if (l.Tracks.Any(x => x.Id == t.Id)) { Say($"Déjà dans « {l.Name} »"); return; } l.Tracks.Add(t.Mine()); St.Save(true); Say($"Ajouté à « {l.Name} »"); }
     public void RemoveFrom(Playlist l, int i, Track t) { if (i >= l.Tracks.Count || l.Tracks[i].Id != t.Id) return; l.Tracks.RemoveAt(i); St.Save(true); Say($"« {t.Title} » retiré", "Annuler", () => { l.Tracks.Insert(Math.Min(i, l.Tracks.Count), t); St.Save(true); }); }
     public void MoveIn(Playlist l, int from, int to) { if (from < 0 || from >= l.Tracks.Count) return; var t = l.Tracks[from]; l.Tracks.RemoveAt(from); l.Tracks.Insert(Math.Clamp(to, 0, l.Tracks.Count), t); St.Save(true); }

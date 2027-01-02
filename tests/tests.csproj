@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0-windows10.0.19041.0</TargetFramework><Nullable>enable</Nullable><LangVersion>latest</LangVersion></PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Core\Models.cs;..\Core\Store.cs;..\Core\YtMusic.cs;..\Core\Lyrics.cs;..\Core\StreamCache.cs;..\Core\Importer.cs;..\Core\ImportFile.cs;..\Core\Taste.cs;..\Audio\*.cs" />
+    <Compile Include="..\Core\Models.cs;..\Core\Store.cs;..\Core\YtMusic.cs;..\Core\Lyrics.cs;..\Core\StreamCache.cs;..\Core\Importer.cs;..\Core\ImportFile.cs;..\Core\ImportQueue.cs;..\Core\Taste.cs;..\Audio\*.cs" />
     <PackageReference Include="YoutubeExplode" Version="6.6.5" /><PackageReference Include="Concentus" Version="2.2.2" /><PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 </Project>

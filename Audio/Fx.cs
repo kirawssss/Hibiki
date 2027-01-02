@@ -22,7 +22,9 @@ public sealed partial class Engine
 
     const int Half = 16, Phases = 256, Cap = 8192;
     static readonly float[] Full = Kernel(1);
-    readonly float[] _src = new float[Cap * 2]; int _have = Half - 1; double _at = Half - 1, _stepNow = 1; float[] _sinc = Full; double _speed = 1;
+    readonly float[] _src = new float[Cap * 2]; int _have = Half - 1; double _at = Half - 1, _stepNow = 1; double _speed = 1;
+    /// <summary>Un filtre par dixième de vitesse au-dessus de 1, pour suivre le changement au lieu d'étouffer les aigus puis de les rendre d'un coup.</summary>
+    static readonly float[][] Bank = Banks(); static float[][] Banks() { var b = new float[11][]; b[0] = Full; for (int i = 1; i < 11; i++) b[i] = Kernel(.96 / (1 + i / 10.0)); return b; }
 
     public double Speed => _speed;
     public double Bass => _bass;
@@ -30,8 +32,17 @@ public sealed partial class Engine
 
     public void SetFx(double bass, double speed, double reverb)
     {
-        if (!double.IsFinite(speed)) speed = 1; speed = Math.Clamp(speed, Fx.MinSpeed, Fx.MaxSpeed); var k = speed == _speed ? null : speed > 1 ? Kernel(.96 / speed) : Full;
-        lock (_l) { _bass = double.IsFinite(bass) ? Math.Clamp(bass, 0, Fx.MaxBass) : 0; _wet = double.IsFinite(reverb) ? Math.Clamp(reverb, 0, 1) : 0; _speed = speed; if (k != null) _sinc = k; }
+        if (!double.IsFinite(speed)) speed = 1; speed = Math.Clamp(speed, Fx.MinSpeed, Fx.MaxSpeed); (Line[][], Line[][])? room = reverb > 0 && _combs == null ? MakeRoom() : null;
+        lock (_l)
+        {
+            _bass = double.IsFinite(bass) ? Math.Clamp(bass, 0, Fx.MaxBass) : 0; _wet = double.IsFinite(reverb) ? Math.Clamp(reverb, 0, 1) : 0; _speed = speed; if (room != null && _combs == null) (_combs, _pass) = room.Value;
+        }
+    }
+
+    /// <summary>Oublie ce qui résonnait encore : un autre titre va partir après un silence.</summary>
+    void Quiet()
+    {
+        Array.Clear(_src); _have = Half - 1; _at = Half - 1; _stepNow = _speed; Array.Clear(_bz); Hush();
     }
 
     /// <summary>Filtre d'interpolation ; en accélérant, il coupe ce qui dépasserait l'aigu audible au lieu de le replier.</summary>
@@ -49,13 +60,15 @@ public sealed partial class Engine
 
     void Turn(Span<float> o)
     {
-        int n = o.Length / 2, i = 0; var h = _sinc;
+        int n = o.Length / 2, i = 0;
         while (i < n)
         {
+            var h = _stepNow <= 1 ? Full : Bank[Math.Min(10, (int)Math.Ceiling((_stepNow - 1) * 10 - 1e-6))];
             if ((int)_at + Half >= _have)
             {
                 int drop = Math.Min(_have, (int)_at - Half + 1); if (drop > 0) { Array.Copy(_src, drop * 2, _src, 0, (_have - drop) * 2); _have -= drop; _at -= drop; }
-                int want = Math.Clamp((int)(_at + (n - i - 1) * _stepNow) + Half + 1 - _have, 1, Cap - _have); var s = _src.AsSpan(_have * 2, want * 2); s.Clear(); Blend(s); _have += want;
+                int ahead = _stepNow == _speed ? n - i - 1 : Math.Min(n - i - 1, 127); // pendant un changement, on avance par petits bouts pour ne pas lire trop loin
+                int want = Math.Clamp((int)(_at + ahead * _stepNow) + Half + 1 - _have, 1, Cap - _have); var s = _src.AsSpan(_have * 2, want * 2); s.Clear(); Blend(s); _have += want;
             }
             int c = (int)_at; double f = _at - c;
             if (f == 0 && h == Full) { o[i * 2] = _src[c * 2]; o[i * 2 + 1] = _src[c * 2 + 1]; }
@@ -68,6 +81,8 @@ public sealed partial class Engine
             // Le disque change de vitesse en douceur, en un dixième de seconde environ.
             if (_stepNow != _speed) { _stepNow += (_speed - _stepNow) * .0004; if (Math.Abs(_stepNow - _speed) < 1e-5) _stepNow = _speed; }
             _at += _stepNow; i++;
+            // De retour à la vitesse normale, on rejoint un échantillon entier, sans que ça s'entende : le son redevient l'original exact.
+            if (_stepNow == 1 && _speed == 1 && _at - Math.Floor(_at) is > 0 and var part) _at += Math.Min(1 - part, .0003);
         }
     }
 
@@ -111,12 +126,7 @@ public sealed partial class Engine
 
     void Room(Span<float> o)
     {
-        if (_wet == 0 && _wetNow == 0) return;
-        if (_combs == null)
-        {
-            int[] c = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, a = { 556, 441, 341, 225 }; Line[] Make(int[] l, int add) => Array.ConvertAll(l, x => new Line((x + add) * 48000 / 44100));
-            _combs = new[] { Make(c, 0), Make(c, 23) }; _pass = new[] { Make(a, 0), Make(a, 23) };
-        }
+        if (_combs == null || (_wet == 0 && _wetNow == 0)) return;
         for (int i = 0; i < o.Length; i += 2)
         {
             _wetNow += (_wet - _wetNow) * .0002; if (Math.Abs(_wet - _wetNow) < .0005) _wetNow = _wet; float l = o[i], r = o[i + 1], input = (l + r) * .015f + 1e-18f, wet = (float)_wetNow, dry = 1 - .35f * wet;
@@ -127,6 +137,13 @@ public sealed partial class Engine
                 o[i + side] = (side == 0 ? l : r) * dry + y * 1.8f * wet;
             }
         }
-        if (_wet == 0 && _wetNow == 0) { foreach (var s in _combs) foreach (var c in s) { Array.Clear(c.B); c.Low = 0; } foreach (var s in _pass!) foreach (var c in s) Array.Clear(c.B); }
+        if (_wet == 0 && _wetNow == 0) Hush();
+    }
+    void Hush() { if (_combs == null) return; foreach (var s in _combs) foreach (var c in s) { Array.Clear(c.B); c.Low = 0; } foreach (var s in _pass!) foreach (var c in s) Array.Clear(c.B); }
+    // Préparé avant d'entrer dans le fil audio, qui ne doit rien réserver en mémoire.
+    static (Line[][], Line[][]) MakeRoom()
+    {
+        int[] c = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, a = { 556, 441, 341, 225 }; Line[] Make(int[] l, int add) => Array.ConvertAll(l, x => new Line((x + add) * 48000 / 44100));
+        return (new[] { Make(c, 0), Make(c, 23) }, new[] { Make(a, 0), Make(a, 23) });
     }
 }

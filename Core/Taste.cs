@@ -127,10 +127,11 @@ public sealed class Taste
     }
 
     /// <param name="heard">Secondes réellement entendues, sans les pauses ni les sauts.</param>
-    public void Heard(Track t, double heard, double length, Leave how)
+    /// <param name="along">Secondes parcourues dans le morceau ; différent du temps entendu quand la vitesse change.</param>
+    public void Heard(Track t, double heard, double length, Leave how, double? along = null)
     {
         if (length <= 0) length = t.Seconds; if (length <= 0) return;
-        double part = heard / length; var g = Of(t); bool counted = heard >= 30 || part >= .5;
+        double part = (along ?? heard) / length; var g = Of(t); bool counted = heard >= 30 || part >= .5;
         if (counted) { g.Plays.Add(Now()); g.Plays.RemoveAll(p => (Now() - p).TotalDays > 30); g.Track = t; }
         if (part >= .9 || (how == Leave.Ended && part >= .85)) Add(g, 2, t.Auto);
         else if (part >= .6) Add(g, 1, t.Auto);
